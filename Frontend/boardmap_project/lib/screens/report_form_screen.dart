@@ -39,7 +39,7 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
   Future<void> _pickAttachment() async {
     try {
-      final picked = await pickBoardMapImages();
+      final picked = await pickBoardMapImages(multiple: false);
       if (!mounted || picked.isEmpty) return;
       final image = picked.first;
       final allowed = RegExp(

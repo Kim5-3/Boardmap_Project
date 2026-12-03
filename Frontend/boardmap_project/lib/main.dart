@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'boardmap_theme.dart';
@@ -9,13 +10,24 @@ import 'screens/issue_reports_screen.dart';
 import 'screens/admin_home_screen.dart';
 import 'screens/owner_home_screen.dart';
 import 'screens/renter_home_screen.dart';
+import 'screens/server_settings_screen.dart';
 import 'services/api_service.dart';
+import 'services/connection/connection_manager.dart';
 import 'theme_controller.dart';
+import 'widgets/connection_status_banner.dart';
+
+/// Lets app-wide widgets above the Navigator (the connection banner) open screens.
+final GlobalKey<NavigatorState> boardMapNavigatorKey =
+    GlobalKey<NavigatorState>();
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   // Remove credentials from the old local-only demo login implementation.
   removeDemoValue('cbrBoardMap.demoAccounts');
   removeDemoValue('cbrBoardMap.activeDemoSession');
+  // Loads the saved server address and starts finding/verifying the BoardMap API.
+  // Not awaited: the first API request waits for it (see BoardMapApi._readyBaseUrl).
+  ConnectionManager.instance.initialize();
   runApp(const BoardMapApp());
 }
 
@@ -35,8 +47,17 @@ class BoardMapApp extends StatelessWidget {
         themeAnimationDuration: const Duration(milliseconds: 240),
         themeAnimationCurve: Curves.easeInOut,
         themeMode: themeController.mode,
+        navigatorKey: boardMapNavigatorKey,
+        builder: (context, child) => ConnectionStatusBanner(
+          navigatorKey: boardMapNavigatorKey,
+          onOpenSettings: (navigator) =>
+              navigator.pushNamed(ServerSettingsScreen.routeName),
+          child: child ?? const SizedBox.shrink(),
+        ),
         home: const _SessionGate(),
         routes: {
+          ServerSettingsScreen.routeName: (context) =>
+              const ServerSettingsScreen(),
           '/login': (context) => const LoginScreen(),
           '/report': (context) => const ReportFormScreen(),
           '/reports/my': (context) => const MyIssueReportsScreen(),
@@ -114,6 +135,12 @@ class _SessionGateState extends State<_SessionGate> {
                       }),
                       child: const Text('Sign in'),
                     ),
+                    if (!kIsWeb)
+                      TextButton.icon(
+                        onPressed: () => ServerSettingsScreen.open(context),
+                        icon: const Icon(Icons.dns_outlined),
+                        label: const Text('Server settings'),
+                      ),
                   ],
                 ),
               ],

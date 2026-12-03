@@ -1,6 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Release builds need this to reach the BoardMap API and map tiles. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Detect Wi-Fi/mobile changes so the app reconnects to the API automatically. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- mDNS discovery of the BoardMap server on the local network. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- Scanning the server QR code (Server settings > Scan QR code). -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- "My location" on the map: walking distance and route from where the renter stands. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application
-        android:label="boardmap_project"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:label="BoardMap"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

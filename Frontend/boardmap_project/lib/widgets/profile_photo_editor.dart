@@ -19,7 +19,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
 
   Future<void> _choose() async {
     try {
-      final picked = await pickBoardMapImages();
+      final picked = await pickBoardMapImages(multiple: false);
       if (!mounted || picked.isEmpty) return;
       final photo = picked.first;
       final supported = RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(photo.name);

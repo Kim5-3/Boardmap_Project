@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../widgets/ui.dart';
 import '../widgets/change_password_card.dart';
 import '../widgets/profile_photo_editor.dart';
 
@@ -56,12 +57,9 @@ class _RenterProfileScreenState extends State<RenterProfileScreen> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(24),
     children: [
-      const Text(
+      Text(
         'Renter Profile',
-        style: TextStyle(
-          fontSize: 27,
-          fontWeight: FontWeight.w900,
-        ),
+        style: Theme.of(context).textTheme.headlineSmall,
       ),
       const SizedBox(height: 16),
       Card(
@@ -76,8 +74,8 @@ class _RenterProfileScreenState extends State<RenterProfileScreen> {
             children: [
               const ProfilePhotoEditor(),
               const SizedBox(height: 8),
-              Text('Account type: ${BoardMapApi.instance.user?['role'] ?? 'Renter'}'),
-              Text('Member since: ${(BoardMapApi.instance.user?['created_at'] as String? ?? '').split('T').first}'),
+              Text('Account type: ${accountTypeLabel(BoardMapApi.instance.user?['role'] as String?)}'),
+              Text('Member since: ${memberSinceLabel()}'),
               const SizedBox(height: 18),
               TextField(
                 controller: _name,

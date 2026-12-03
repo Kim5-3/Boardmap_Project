@@ -10,8 +10,9 @@ void main() {
     ) async {
       await tester.pumpWidget(const MaterialApp(home: LandingScreen()));
       expect(find.text('BoardMap'), findsOneWidget);
-      expect(find.text('Find a place\nto call home.'), findsOneWidget);
-      expect(find.text('Get started'), findsOneWidget);
+      // The headline is a RichText with a highlighted word.
+      expect(find.textContaining('Find a place', findRichText: true), findsWidgets);
+      expect(find.text('Get Started'), findsOneWidget);
     });
 
     testWidgets('landing feature cards fit phone, tablet, and desktop widths', (
@@ -87,6 +88,9 @@ void main() {
       expect(find.text('Owner'), findsOneWidget);
 
       await tester.tap(find.text('Renter'));
+      // Rebuild so the Continue button is enabled before tapping it.
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue to sign up'));
       await tester.tap(find.text('Continue to sign up'));
       await tester.pumpAndSettle();
 

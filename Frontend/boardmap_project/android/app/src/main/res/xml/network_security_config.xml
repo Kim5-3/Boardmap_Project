@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Local Wi-Fi testing: the BoardMap API runs over plain HTTP on the laptop's
+  LAN address (e.g. http://192.168.x.x:8000). Android 9+ blocks cleartext HTTP
+  unless it is permitted here. Before a public release, serve the API over
+  HTTPS and set cleartextTrafficPermitted="false".
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

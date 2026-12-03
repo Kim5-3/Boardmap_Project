@@ -6,12 +6,12 @@ import 'package:web/web.dart' as web;
 
 import 'image_picker.dart';
 
-Future<List<PickedBoardMapImage>> pickBoardMapImages() {
+Future<List<PickedBoardMapImage>> pickBoardMapImages({bool multiple = true}) {
   final completion = Completer<List<PickedBoardMapImage>>();
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..accept = 'image/png,image/jpeg,image/webp'
-    ..multiple = true;
+    ..multiple = multiple;
   input.addEventListener(
     'change',
     ((web.Event _) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../widgets/ui.dart';
 import '../theme_controller.dart';
 import '../widgets/change_password_card.dart';
 import '../widgets/profile_photo_editor.dart';
@@ -15,95 +16,21 @@ class OwnerAnalyticsPage extends StatelessWidget {
   final int listingCount, roomCount, inquiryCount;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(22),
-    children: [
-      const Text(
-        'Analytics',
-        style: TextStyle(
-          fontSize: 27,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
-      const Text(
-        'Verified totals from your account.',
-      ),
-      const SizedBox(height: 16),
-      Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          _MetricCard(
-            label: 'Total listings',
-            value: '$listingCount',
-            icon: Icons.home_work_outlined,
-          ),
-          _MetricCard(
-            label: 'Rooms listed available',
-            value: '$roomCount',
-            icon: Icons.bed_outlined,
-          ),
-          _MetricCard(
-            label: 'Open inquiries',
-            value: '$inquiryCount',
-            icon: Icons.mail_outline,
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      Card(
-        elevation: 0,
-        child: ListTile(
-          leading: Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary),
-          title: Text('Property view analytics are not available yet.'),
-          subtitle: Text(
-            'BoardMap does not currently record listing views, so no view chart is shown.',
-          ),
-        ),
-      ),
-      const SizedBox(height: 16),
-      const ChangePasswordCard(),
-    ],
-  );
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-  final String label, value;
-  final IconData icon;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 220,
-    child: Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 10),
-            Text(label),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ],
-        ),
-      ),
+  Widget build(BuildContext context) => PageBody(children: [
+    const PageHeader(title: 'Analytics', subtitle: 'Totals calculated from your listings and inquiries.'),
+    const SizedBox(height: 24),
+    ResponsiveGrid(minItemWidth: 220, children: [
+      StatCard(icon: Icons.home_work_outlined, label: 'Total listings', value: '$listingCount'),
+      StatCard(icon: Icons.bed_outlined, label: 'Rooms and beds available', value: '$roomCount', tone: BmTone.success,
+          caption: 'In approved listings'),
+      StatCard(icon: Icons.mail_outline, label: 'Open inquiries', value: '$inquiryCount', tone: BmTone.info,
+          caption: 'New, responded, or accepted'),
+    ]),
+    const SizedBox(height: 16),
+    const InlineNotice(
+      message: 'Listing view counts are not recorded yet, so no views chart is shown. The numbers above come from your saved data.',
     ),
-  );
+  ]);
 }
 
 class OwnerProfilePage extends StatefulWidget {
@@ -137,12 +64,9 @@ class _OwnerProfilePageState extends State<OwnerProfilePage> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(24),
     children: [
-      const Text(
+      Text(
         'Owner Profile',
-        style: TextStyle(
-          fontSize: 27,
-          fontWeight: FontWeight.w900,
-        ),
+        style: Theme.of(context).textTheme.headlineSmall,
       ),
       const SizedBox(height: 16),
       Card(
@@ -172,10 +96,10 @@ class _OwnerProfilePageState extends State<OwnerProfilePage> {
               const Center(child: ProfilePhotoEditor()),
               const SizedBox(height: 12),
               Text(
-                'Account type: ${BoardMapApi.instance.user?['role'] ?? 'Owner'}',
+                'Account type: ${accountTypeLabel(BoardMapApi.instance.user?['role'] as String?)}',
               ),
               Text(
-                'Member since: ${(BoardMapApi.instance.user?['created_at'] as String? ?? '').split('T').first}',
+                'Member since: ${memberSinceLabel()}',
               ),
               const SizedBox(height: 10),
               const Row(
@@ -248,12 +172,9 @@ class BoardMapSettingsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const Text(
+        Text(
           'Settings',
-          style: TextStyle(
-            fontSize: 27,
-            fontWeight: FontWeight.w900,
-          ),
+          style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 16),
         Card(
@@ -321,10 +242,11 @@ class BoardMapSettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         const Card(
           child: ListTile(
-            leading: Icon(Icons.notifications_off_outlined),
-            title: Text('Notifications are unavailable'),
+            leading: Icon(Icons.notifications_outlined),
+            title: Text('Notifications'),
             subtitle: Text(
-              'BoardMap does not send email or push notifications yet. Listing messages are shown in your dashboard.',
+              'Listing reviews, inquiries, and replies appear under the bell icon at the top of the screen. '
+              'BoardMap does not send email or push notifications yet.',
             ),
           ),
         ),
@@ -351,149 +273,6 @@ class BoardMapSettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         const ChangePasswordCard(),
       ],
-    );
-  }
-}
-
-class OwnerInquiriesPage extends StatefulWidget {
-  const OwnerInquiriesPage({super.key});
-  @override
-  State<OwnerInquiriesPage> createState() => _OwnerInquiriesPageState();
-}
-
-class _OwnerInquiriesPageState extends State<OwnerInquiriesPage> {
-  final _reply = TextEditingController();
-  List<Map<String, dynamic>> _items = [];
-  bool _loading = true;
-  int? _selected;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _reply.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final items = await BoardMapApi.instance.getOwnerInquiries();
-      if (mounted) {
-        setState(() {
-          _items = items;
-          _loading = false;
-          _selected = items.isEmpty
-              ? null
-              : (_selected ?? 0).clamp(0, items.length - 1);
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = e.toString();
-        });
-      }
-    }
-  }
-
-  Future<void> _send() async {
-    final id = _items[_selected ?? 0]['id'] as int?;
-    final response = _reply.text.trim();
-    if (id == null || response.isEmpty) return;
-    try {
-      await BoardMapApi.instance.respondToInquiry(id, response);
-      _reply.clear();
-      await _load();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!),
-            const SizedBox(height: 8),
-            OutlinedButton(onPressed: _load, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (_items.isEmpty) {
-      return const Center(child: Text('No inquiries received yet.'));
-    }
-    final item = _items[_selected ?? 0];
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Owner inquiries',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
-            ],
-          ),
-          Expanded(
-            child: ListView.separated(
-              itemCount: _items.length,
-              separatorBuilder: (_, _) => const Divider(),
-              itemBuilder: (context, i) {
-                final row = _items[i];
-                return ListTile(
-                  selected: _selected == i,
-                  title: Text(
-                    '${row['house_name'] ?? 'Listing'} · ${row['renter_name'] ?? 'Renter'}',
-                  ),
-                  subtitle: Text(row['message']?.toString() ?? ''),
-                  onTap: () => setState(() => _selected = i),
-                );
-              },
-            ),
-          ),
-          if (item['response'] != null)
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text('Your response: ${item['response']}'),
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _reply,
-                  decoration: const InputDecoration(
-                    labelText: 'Reply to renter',
-                  ),
-                ),
-              ),
-              IconButton(onPressed: _send, icon: const Icon(Icons.send)),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

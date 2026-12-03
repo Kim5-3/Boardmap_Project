@@ -186,6 +186,7 @@ def test_inquiry_flow_is_persistent_and_owner_scoped(client):
     renter_headers = {"Authorization": f"Bearer {renter['access_token']}"}
     other_headers = {"Authorization": f"Bearer {other['access_token']}"}
     listing = client.post("/api/v1/boarding-houses", headers=owner_headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Inquiry House", "location": "Town", "price": 2400,
         "available_rooms": 1, "room_type": "Solo", "amenities": [],
     }).json()
@@ -217,6 +218,7 @@ def test_listing_moderation_requires_reason_and_owner_edits_resubmit(client):
     owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
     admin_headers = create_test_admin(client)
     listing = client.post("/api/v1/boarding-houses", headers=owner_headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Review House", "location": "Town", "price": 2400,
         "available_rooms": 1, "room_type": "Solo", "amenities": [],
     }).json()
@@ -245,6 +247,7 @@ def test_owner_image_upload_is_scoped_and_stored(client, monkeypatch, tmp_path):
     owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
     renter_headers = {"Authorization": f"Bearer {renter['access_token']}"}
     listing = client.post("/api/v1/boarding-houses", headers=owner_headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Photo House", "location": "Town", "price": 2400,
         "available_rooms": 1, "room_type": "Solo", "amenities": [],
     }).json()
@@ -283,6 +286,7 @@ def test_listing_filters_and_pagination(client):
     headers = {"Authorization": f"Bearer {owner['access_token']}"}
     for idx, price in enumerate((1000, 3000)):
         response = client.post("/api/v1/boarding-houses", headers=headers, json={
+            "latitude": 9.1222, "longitude": 125.5389,
             "name": f"House {idx}", "location": "Poblacion", "price": price,
             "available_rooms": 1, "room_type": "Shared", "amenities": ["Wi-Fi"],
         })
@@ -356,11 +360,13 @@ def test_recommendations_explain_filtered_matches(client):
     renter = register(client, username="renter3", email="renter3@example.com").json()
     headers = {"Authorization": f"Bearer {owner['access_token']}"}
     created = client.post("/api/v1/boarding-houses", headers=headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Near CSU", "location": "Cabadbaran City", "price": 2200,
         "available_rooms": 1, "room_type": "Solo", "amenities": ["Wi-Fi"],
     })
     assert created.status_code == 201
     second = client.post("/api/v1/boarding-houses", headers=headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Campus Home", "location": "Cabadbaran City", "price": 2500,
         "available_rooms": 2, "room_type": "Solo", "amenities": ["Wi-Fi"],
     })
@@ -384,6 +390,7 @@ def test_admin_attention_activity_log_and_read_only_account_roles(client):
     renter_headers = {"Authorization": f"Bearer {renter['access_token']}"}
 
     pending_listing = client.post("/api/v1/boarding-houses", headers=owner_headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Awaiting Review", "location": "Town", "price": 2200,
         "available_rooms": 1, "room_type": "Solo", "amenities": [],
     })
@@ -414,6 +421,7 @@ def test_admin_attention_activity_log_and_read_only_account_roles(client):
 
     # Add one item to each queue to verify counts reflect live records.
     second_listing = client.post("/api/v1/boarding-houses", headers=owner_headers, json={
+        "latitude": 9.1222, "longitude": 125.5389,
         "name": "Still Pending", "location": "Town", "price": 2400,
         "available_rooms": 1, "room_type": "Solo", "amenities": [],
     })

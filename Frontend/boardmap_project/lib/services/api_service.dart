@@ -4,24 +4,47 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../data/demo_store.dart';
+import '../models/listing_options.dart';
+import 'connection/connection_manager.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.data});
   final String message;
   final int? statusCode;
+
+  /// Structured error details, e.g. the existing inquiry id on a duplicate inquiry.
+  final Map<String, dynamic>? data;
   @override
   String toString() => message;
+}
+
+/// Turns a FastAPI error body into a readable message.
+(String, Map<String, dynamic>?) _errorDetail(String body, String fallback) {
+  try {
+    final detail = jsonDecode(body)['detail'];
+    if (detail is String) return (detail, null);
+    if (detail is Map<String, dynamic>) {
+      return (detail['message'] as String? ?? fallback, detail);
+    }
+    if (detail is List) {
+      final messages = detail.map((e) {
+        if (e is! Map) return e.toString();
+        final field = (e['loc'] as List?)?.whereType<String>().where((part) => part != 'body').join(' › ');
+        final message = (e['msg'] as String? ?? '').replaceFirst('Value error, ', '');
+        return field == null || field.isEmpty ? message : '$field: $message';
+      });
+      return (messages.join('\n'), null);
+    }
+  } catch (_) {}
+  return (fallback, null);
 }
 
 class BoardMapApi {
   BoardMapApi._();
   static final BoardMapApi instance = BoardMapApi._();
-  static const String baseUrl = String.fromEnvironment(
-    'BOARDMAP_API_URL',
-    // Uvicorn's default bind is IPv4 loopback; using localhost can resolve to
-    // IPv6 first in browsers even when the backend is only listening on IPv4.
-    defaultValue: 'http://127.0.0.1:8000',
-  );
+  /// Current API address. It is chosen at runtime by [ConnectionManager] (saved address,
+  /// local discovery, QR code or manual entry), so it can change while the app runs.
+  static String get baseUrl => ConnectionManager.instance.baseUrl;
   static Uri urlFor(String path) => Uri.parse(
     path.startsWith('http')
         ? path
@@ -111,6 +134,15 @@ class BoardMapApi {
     int? minPrice,
     int? maxPrice,
     String? roomType,
+    String? propertyType,
+    String? barangay,
+    String? genderPolicy,
+    List<String> amenities = const [],
+    bool availableOnly = false,
+    double? nearLat,
+    double? nearLng,
+    double? radiusKm,
+    String? sort,
     int pageSize = 100,
   }) async {
     final params = <String, String>{'page_size': '$pageSize'};
@@ -120,12 +152,85 @@ class BoardMapApi {
     if (roomType != null && roomType != 'Any room') {
       params['room_type'] = roomType;
     }
+    if (propertyType != null) params['property_type'] = propertyType;
+    if (barangay != null) params['barangay'] = barangay;
+    if (genderPolicy != null) params['gender_policy'] = genderPolicy;
+    if (amenities.isNotEmpty) params['amenities'] = amenities.join(',');
+    if (availableOnly) params['available_only'] = 'true';
+    if (nearLat != null && nearLng != null) {
+      params['near_lat'] = '$nearLat';
+      params['near_lng'] = '$nearLng';
+      if (radiusKm != null) params['radius_km'] = '$radiusKm';
+    }
+    if (sort != null) params['sort'] = sort;
     final data = await _request(
       'GET',
       '/api/v1/boarding-houses',
       query: params,
     );
     return (data as List).cast<Map<String, dynamic>>();
+  }
+
+  ListingOptions? _listingOptions;
+
+  /// Predefined listing choices; cached for the session because they rarely change.
+  Future<ListingOptions> getListingOptions() async {
+    final cached = _listingOptions;
+    if (cached != null) return cached;
+    final data = await _request('GET', '/api/v1/listing-options') as Map<String, dynamic>;
+    return _listingOptions = ListingOptions.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> getOwnerHouse(int id) async =>
+      await _request('GET', '/api/v1/owners/me/boarding-houses/$id', authenticated: true)
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> updateAvailability(
+    int houseId,
+    List<Map<String, Object?>> rooms, {
+    int? availableRooms,
+  }) async => await _request(
+    'PATCH',
+    '/api/v1/boarding-houses/$houseId/availability',
+    body: {'rooms': rooms, 'available_rooms': ?availableRooms},
+    authenticated: true,
+  ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> reorderHouseImages(int houseId, List<int> imageIds) async =>
+      await _request(
+        'PATCH',
+        '/api/v1/boarding-houses/$houseId/images/order',
+        body: {'image_ids': imageIds},
+        authenticated: true,
+      ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> updateHouseImage(int houseId, int imageId, {String? kind, String? caption}) async =>
+      await _request(
+        'PATCH',
+        '/api/v1/boarding-houses/$houseId/images/$imageId',
+        body: {'kind': ?kind, 'caption': ?caption},
+        authenticated: true,
+      ) as Map<String, dynamic>;
+
+  Future<void> deleteHouseImage(int houseId, int imageId) async => _request(
+    'DELETE',
+    '/api/v1/boarding-houses/$houseId/images/$imageId',
+    authenticated: true,
+  );
+
+  Future<Map<String, dynamic>> replaceHouseImage(
+    int houseId,
+    int imageId,
+    String filename,
+    Uint8List bytes,
+  ) async {
+    final request = http.MultipartRequest(
+      'PUT',
+      Uri.parse('${await _readyBaseUrl()}/api/v1/boarding-houses/$houseId/images/$imageId'),
+    );
+    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
+    request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    return await _sendMultipart(request, action: 'replace the photo') as Map<String, dynamic>;
   }
 
   Future<List<Map<String, dynamic>>> getFavorites() async {
@@ -143,8 +248,12 @@ class BoardMapApi {
     String? roomType,
     String? location,
     List<String> amenities = const [],
+    String? genderPolicy,
+    String? propertyType,
   }) async {
     final params = <String, String>{};
+    if (genderPolicy != null) params['gender_policy'] = genderPolicy;
+    if (propertyType != null) params['property_type'] = propertyType;
     if (minPrice != null) params['min_price'] = '$minPrice';
     if (maxPrice != null) params['max_price'] = '$maxPrice';
     if (roomType != null && roomType != 'Any room') {
@@ -189,14 +298,18 @@ class BoardMapApi {
   Future<Map<String, dynamic>> uploadHouseImage(
     int houseId,
     String filename,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String kind = 'property',
+    String caption = '',
+  }) async {
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl/api/v1/boarding-houses/$houseId/images'),
+      Uri.parse('${await _readyBaseUrl()}/api/v1/boarding-houses/$houseId/images'),
     );
     final token = _token;
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    request.fields['kind'] = kind;
+    request.fields['caption'] = caption;
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: filename),
     );
@@ -219,28 +332,68 @@ class BoardMapApi {
     } on ApiException {
       rethrow;
     } catch (_) {
+      ConnectionManager.instance.reportUnreachable();
       throw const ApiException(
         'Could not upload the image. Check your connection and try again.',
       );
     }
   }
 
-  Future<Map<String, dynamic>> sendInquiry(int houseId, String message) async =>
+  Future<Map<String, dynamic>> sendInquiry(int houseId, String message, {int? roomId}) async =>
       await _request(
         'POST',
         '/api/v1/boarding-houses/$houseId/inquiries',
-        body: {'message': message},
+        body: {'message': message, 'room_id': ?roomId},
         authenticated: true,
       ) as Map<String, dynamic>;
 
-  Future<List<Map<String, dynamic>>> getOwnerInquiries() async {
+  Future<List<Map<String, dynamic>>> getOwnerInquiries({
+    int? houseId,
+    String? status,
+    bool unreadOnly = false,
+  }) async {
     final data = await _request(
       'GET',
       '/api/v1/owners/me/inquiries',
+      query: {
+        if (houseId != null) 'boarding_house_id': '$houseId',
+        'status': ?status,
+        if (unreadOnly) 'unread_only': 'true',
+      },
       authenticated: true,
     );
     return (data as List).cast<Map<String, dynamic>>();
   }
+
+  Future<List<Map<String, dynamic>>> getOwnerInquiryCounts() async {
+    final data = await _request('GET', '/api/v1/owners/me/inquiry-counts', authenticated: true);
+    return (data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<Map<String, dynamic>>> getMyInquiries() async {
+    final data = await _request('GET', '/api/v1/users/me/inquiries', authenticated: true);
+    return (data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> getInquiry(int id) async =>
+      await _request('GET', '/api/v1/inquiries/$id', authenticated: true) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> markInquiryRead(int id) async =>
+      await _request('PATCH', '/api/v1/inquiries/$id/read', authenticated: true) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> sendInquiryMessage(int id, String message) async => await _request(
+    'POST',
+    '/api/v1/inquiries/$id/messages',
+    body: {'message': message},
+    authenticated: true,
+  ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> setInquiryStatus(int id, String status, {String? note}) async => await _request(
+    'PATCH',
+    '/api/v1/inquiries/$id/status',
+    body: {'status': status, 'note': ?note},
+    authenticated: true,
+  ) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> respondToInquiry(
     int inquiryId,
@@ -285,7 +438,7 @@ class BoardMapApi {
   ) async {
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl/api/v1/users/me/photo'),
+      Uri.parse('${await _readyBaseUrl()}/api/v1/users/me/photo'),
     );
     if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
     request.files.add(
@@ -314,6 +467,7 @@ class BoardMapApi {
       rethrow;
     } catch (error) {
       if (error is http.ClientException) {
+        ConnectionManager.instance.reportUnreachable();
         throw const ApiException(
           'Could not reach the BoardMap API to upload the photo.',
         );
@@ -364,6 +518,7 @@ class BoardMapApi {
     required String description,
     String? filename,
     Uint8List? attachment,
+    int? boardingHouseId,
   }) async {
     final token = _token;
     if (token == null) {
@@ -373,12 +528,13 @@ class BoardMapApi {
       );
     }
     final request =
-        http.MultipartRequest('POST', Uri.parse('$baseUrl/api/v1/reports'))
+        http.MultipartRequest('POST', Uri.parse('${await _readyBaseUrl()}/api/v1/reports'))
           ..headers['Authorization'] = 'Bearer $token'
           ..fields.addAll({
             'category': category,
             'subject': subject,
             'description': description,
+            'boarding_house_id': ?boardingHouseId?.toString(),
           });
     if (filename != null && attachment != null) {
       request.files.add(
@@ -402,14 +558,7 @@ class BoardMapApi {
       );
       final response = await http.Response.fromStream(streamed);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        var message = 'Unable to $action. Please try again.';
-        try {
-          final detail = jsonDecode(response.body)['detail'];
-          if (detail is String) message = detail;
-          if (detail is List) {
-            message = detail.map((e) => e['msg'] ?? e.toString()).join('\n');
-          }
-        } catch (_) {}
+        final (message, _) = _errorDetail(response.body, 'Unable to $action. Please try again.');
         if (response.statusCode == 401) logout();
         throw ApiException(message, statusCode: response.statusCode);
       }
@@ -417,6 +566,7 @@ class BoardMapApi {
     } on ApiException {
       rethrow;
     } catch (_) {
+      ConnectionManager.instance.reportUnreachable();
       throw ApiException('Could not reach the BoardMap API to $action.');
     }
   }
@@ -457,7 +607,7 @@ class BoardMapApi {
     try {
       final response = await http
           .get(
-            Uri.parse('$baseUrl/api/v1/reports/$id/attachment'),
+            Uri.parse('${await _readyBaseUrl()}/api/v1/reports/$id/attachment'),
             headers: headers,
           )
           .timeout(const Duration(seconds: 20));
@@ -485,6 +635,15 @@ class BoardMapApi {
       authenticated: true,
     );
     return (data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<int> getUnreadNotificationCount() async {
+    final data = await _request('GET', '/api/v1/notifications/unread-count', authenticated: true);
+    return ((data as Map<String, dynamic>)['unread'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    await _request('PATCH', '/api/v1/notifications/read-all', authenticated: true);
   }
 
   Future<void> markNotificationRead(int id) async {
@@ -591,6 +750,19 @@ class BoardMapApi {
     return (data as List).cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> approveListingChanges(int id) async => await _request(
+    'POST',
+    '/api/v1/admin/listings/$id/changes/approve',
+    authenticated: true,
+  ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> rejectListingChanges(int id, String reason) async => await _request(
+    'POST',
+    '/api/v1/admin/listings/$id/changes/reject',
+    body: {'reason': reason},
+    authenticated: true,
+  ) as Map<String, dynamic>;
+
   Future<Map<String, dynamic>> updateAdminListingStatus(
     int id,
     String status, {
@@ -602,6 +774,12 @@ class BoardMapApi {
     authenticated: true,
   ) as Map<String, dynamic>;
 
+  /// The API address once any connection attempt already in progress has finished.
+  Future<String> _readyBaseUrl() async {
+    await ConnectionManager.instance.awaitResolution();
+    return baseUrl;
+  }
+
   Future<dynamic> _request(
     String method,
     String path, {
@@ -609,7 +787,7 @@ class BoardMapApi {
     Map<String, String>? query,
     bool authenticated = false,
   }) async {
-    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
+    final uri = Uri.parse('${await _readyBaseUrl()}$path').replace(queryParameters: query);
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
     if (authenticated && _token != null) {
@@ -623,17 +801,9 @@ class BoardMapApi {
       );
       final response = await http.Response.fromStream(streamed);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        var message = 'Request failed (${response.statusCode}).';
-        try {
-          final decoded = jsonDecode(response.body);
-          final detail = decoded['detail'];
-          if (detail is String) message = detail;
-          if (detail is List) {
-            message = detail.map((e) => e['msg'] ?? e.toString()).join('\n');
-          }
-        } catch (_) {}
+        final (message, data) = _errorDetail(response.body, 'Request failed (${response.statusCode}).');
         if (response.statusCode == 401) logout();
-        throw ApiException(message, statusCode: response.statusCode);
+        throw ApiException(message, statusCode: response.statusCode, data: data);
       }
       if (response.statusCode == 204 || response.body.isEmpty) return null;
       return jsonDecode(response.body);
@@ -641,14 +811,14 @@ class BoardMapApi {
       rethrow;
     } catch (error) {
       if (error is Exception && error.toString().contains('TimeoutException')) {
+        ConnectionManager.instance.reportUnreachable();
         throw const ApiException(
           'The BoardMap API request timed out. Please retry.',
         );
       }
       if (error is http.ClientException || error is FormatException) {
-        throw const ApiException(
-          'Could not reach the BoardMap API. Check that the backend is running and allows this app origin in CORS.',
-        );
+        ConnectionManager.instance.reportUnreachable();
+        throw ApiException(ConnectionManager.instance.unreachableMessage);
       }
       rethrow;
     }

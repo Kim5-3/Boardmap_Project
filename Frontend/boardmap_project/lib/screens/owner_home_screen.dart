@@ -1,43 +1,71 @@
-﻿import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'dart:async';
 
-import '../data/image_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../design/tokens.dart';
+import '../models/boarding_house.dart';
 import '../services/api_service.dart';
-import 'renter_home_screen.dart' show BoardMapSidebar, BoardMapTopBar;
+import '../widgets/app_shell.dart';
+import '../widgets/boarding_house_image.dart';
+import '../widgets/listing_details.dart';
+import '../widgets/ui.dart';
+import 'inquiry_screens.dart';
+import 'issue_reports_screen.dart' show IssueNotificationsScreen, NotificationBell;
+import 'listing_form_screen.dart';
 import 'portal_feature_screens.dart';
 import 'login_screen.dart';
 
-const _green = Color(0xFF078747);
-const _deepGreen = Color(0xFF003D2D);
-
-typedef _ListingDraft = ({
-  _OwnerListing listing,
-  List<PickedBoardMapImage> images,
-});
+/// Owner-facing label for a listing status, always derived from the server value.
+String ownerStatusLabel(BoardingHouse listing) => switch (listing.status) {
+  'Approved' => 'Approved',
+  'Pending' => 'Pending review',
+  'Rejected' => 'Needs changes',
+  'Unavailable' => 'Paused',
+  'Suspended' => 'Suspended',
+  'Draft' => 'Draft',
+  final other => other,
+};
 
 class OwnerHomeScreen extends StatefulWidget {
-  const OwnerHomeScreen({super.key});
+  const OwnerHomeScreen({super.key, this.initialNav = 0});
+
+  /// Tab to open first (0 Dashboard, 1 Listings, 2 Inquiries, 3 Notifications, 4 Profile,
+  /// 5 Analytics, 6 Settings).
+  final int initialNav;
   @override
   State<OwnerHomeScreen> createState() => _OwnerHomeScreenState();
 }
 
 class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
   ColorScheme get _colors => Theme.of(context).colorScheme;
-  int _nav = 0;
+  late int _nav = widget.initialNav;
+  int? _inquiryHouseFilter;
   final _search = TextEditingController();
-  final List<_OwnerListing> _listings = [];
+  final List<BoardingHouse> _listings = [];
   bool _apiLoading = true;
+  bool _refreshing = false;
   String? _apiError;
-  final List<_Inquiry> _inquiries = [];
+  DateTime? _lastRefreshed;
+  final List<Map<String, dynamic>> _inquiries = [];
   bool _inquiriesLoading = true;
   String? _inquiriesError;
+  Timer? _autoRefresh;
+  final _bellKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _loadApiListings();
-    _loadApiInquiries();
+    _refreshAll();
+    // Keep statuses current while the dashboard stays open (e.g. an admin approves meanwhile).
+    _autoRefresh = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && !_refreshing) _refreshAll(quiet: true);
+    });
+  }
+
+  Future<void> _refreshAll({bool quiet = false}) async {
+    if (!quiet) setState(() => _refreshing = true);
+    await Future.wait([_loadApiListings(), _loadApiInquiries()]);
+    if (mounted) setState(() => _refreshing = false);
   }
 
   Future<void> _loadApiListings() async {
@@ -47,9 +75,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       setState(() {
         _listings
           ..clear()
-          ..addAll(rows.map(_OwnerListing.fromApiJson));
+          ..addAll(rows.map(BoardingHouse.fromJson));
         _apiLoading = false;
         _apiError = null;
+        _lastRefreshed = DateTime.now();
       });
     } catch (error) {
       if (!mounted) return;
@@ -67,12 +96,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       setState(() {
         _inquiries
           ..clear()
-          ..addAll(rows.map((row) => _Inquiry(
-            row['renter_name'] as String? ?? 'Renter',
-            row['message'] as String? ?? '',
-            (row['created_at'] as String? ?? '').split('T').first,
-            row['status'] as String? ?? 'open',
-          )));
+          ..addAll(rows);
         _inquiriesLoading = false;
         _inquiriesError = null;
       });
@@ -88,660 +112,534 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
 
   @override
   void dispose() {
+    _autoRefresh?.cancel();
     _search.dispose();
     super.dispose();
   }
 
+  void _navigate(int index) {
+    setState(() {
+      _nav = index;
+      if (index != 2) _inquiryHouseFilter = null;
+    });
+    // Every visit to a tab shows the latest server state.
+    _refreshAll(quiet: true);
+  }
+
+  int get _unreadInquiries => _listings.fold<int>(0, (t, l) => t + (l.unreadInquiries ?? 0));
+
+  List<ShellDestination> get _destinations => [
+    const ShellDestination(icon: Icons.dashboard_outlined, selectedIcon: Icons.dashboard, label: 'Dashboard', group: 'Overview'),
+    const ShellDestination(icon: Icons.home_work_outlined, selectedIcon: Icons.home_work, label: 'My listings', group: 'Properties'),
+    ShellDestination(icon: Icons.mail_outline, selectedIcon: Icons.mail, label: 'Inquiries', group: 'Properties', badge: _unreadInquiries),
+    const ShellDestination(icon: Icons.notifications_none, selectedIcon: Icons.notifications, label: 'Notifications', group: 'Properties'),
+    const ShellDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile', group: 'Account'),
+    const ShellDestination(icon: Icons.insights_outlined, selectedIcon: Icons.insights, label: 'Analytics', group: 'Overview', onPhoneBar: false),
+    const ShellDestination(icon: Icons.settings_outlined, selectedIcon: Icons.settings, label: 'Settings', group: 'Account', onPhoneBar: false),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final desktop = constraints.maxWidth >= 980;
-          return Row(
-            children: [
-              if (desktop)
-                BoardMapSidebar(
-                  active: _nav,
-                  owner: true,
-                  onTap: (v) => setState(() => _nav = v),
-                ),
-              Expanded(
-                child: Column(
-                  children: [
-                    BoardMapTopBar(
-                      search: _search,
-                      hint: 'Search in your dashboard...',
-                      onSearch: () => setState(() {}),
-                      onProfile: () => setState(() => _nav = 4),
-                      onLogout: _logout,
-                      avatarLabel: 'OH',
-                    ),
-                    Expanded(
-                      child: _nav == 1
-                          ? _listingsPage()
-                          : _nav == 2
-                          ? const OwnerInquiriesPage()
-                          : _nav == 3
-                          ? OwnerAnalyticsPage(
-                              listingCount: _listings.length,
-                              roomCount: _publicListings.fold<int>(
-                                0,
-                                (total, listing) => total + listing.rooms,
-                              ),
-                              inquiryCount: _inquiries.where((item) => item.status == 'open').length,
-                            )
-                          : _nav == 4
-                          ? const OwnerProfilePage()
-                          : _nav == 5
-                          ? const BoardMapSettingsPage()
-                          : _dashboard(desktop),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-      bottomNavigationBar: MediaQuery.sizeOf(context).width < 980
-          ? NavigationBar(
-              selectedIndex: _nav.clamp(0, 5).toInt(),
-              onDestinationSelected: (v) => setState(() => _nav = v),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  label: 'Dashboard',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.home_work_outlined),
-                  label: 'Listings',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.mail_outline_rounded),
-                  label: 'Inquiries',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.bar_chart_outlined),
-                  label: 'Analytics',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  label: 'Profile',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  label: 'Settings',
-                ),
-              ],
-            )
-          : null,
+    // Sidebar order groups related pages; indexes stay stable for navigation.
+    return BoardMapShell(
+      destinations: _destinations,
+      selectedIndex: _nav,
+      onSelect: _navigate,
+      onLogout: _logout,
+      onProfile: () => _navigate(4),
+      onSettings: () => _navigate(6),
+      searchController: _nav == 1 ? _search : null,
+      searchHint: 'Search your listings',
+      onSearch: () => setState(() {}),
+      onSearchChanged: (_) => setState(() {}),
+      notifications: NotificationBell(key: _bellKey, onClosed: _refreshAll),
+      body: switch (_nav) {
+        1 => _listingsPage(),
+        2 => OwnerInquiriesPage(
+            key: ValueKey('inquiries-$_inquiryHouseFilter'),
+            initialHouseId: _inquiryHouseFilter,
+            onChanged: () => _refreshAll(quiet: true),
+          ),
+        3 => const IssueNotificationsScreen(embedded: true),
+        4 => const OwnerProfilePage(),
+        5 => OwnerAnalyticsPage(
+            listingCount: _listings.length,
+            roomCount: _publicListings.fold<int>(0, (total, listing) => total + listing.availableRooms),
+            inquiryCount: _inquiries.where((item) => const {'open', 'answered', 'accepted'}.contains(item['status'])).length,
+          ),
+        6 => const BoardMapSettingsPage(),
+        _ => _dashboard(),
+      },
     );
   }
 
-  Widget _dashboard(bool desktop) => SingleChildScrollView(
-    padding: EdgeInsets.all(desktop ? 24 : 14),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1500),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_apiError != null)
-              Card(child: ListTile(
-                leading: const Icon(Icons.cloud_off_outlined),
-                title: const Text('Your dashboard data could not be refreshed.'),
-                subtitle: Text(_apiError!),
-                trailing: IconButton(tooltip: 'Retry', onPressed: _loadApiListings, icon: const Icon(Icons.refresh)),
-              )),
-            _OwnerHero(compact: !desktop),
-            const SizedBox(height: 18),
-            LayoutBuilder(
-              builder: (context, c) {
-                final wide = c.maxWidth >= 900;
-                final stats = [
-                  _StatCard(
-                    icon: Icons.home_work_outlined,
-                    label: 'Total Listings',
-                    value: '${_listings.length}',
-                    trend: 'Your properties',
-                  ),
-                  _StatCard(
-                    icon: Icons.verified_outlined,
-                    label: 'Approved',
-                    value: '${_publicListings.length}',
-                    trend: 'Visible to renters',
-                  ),
-                  _StatCard(
-                    icon: Icons.hourglass_empty_rounded,
-                    label: 'Pending review',
-                    value: '${_countStatus('Pending')}',
-                    trend: 'Waiting for admin',
-                  ),
-                  _StatCard(
-                    icon: Icons.assignment_late_outlined,
-                    label: 'Rejected',
-                    value: '${_countStatus('Rejected')}',
-                    trend: 'Review feedback',
-                  ),
-                  _StatCard(
-                    icon: Icons.bed_outlined,
-                    label: 'Available Rooms',
-                    value:
-                        '${_publicListings.fold<int>(0, (total, listing) => total + listing.rooms)}',
-                    trend: 'In approved listings',
-                  ),
-                  _StatCard(
-                    icon: Icons.mail_outline_rounded,
-                    label: 'Pending Inquiries',
-                    value: _inquiriesLoading || _inquiriesError != null
-                        ? '—'
-                        : '${_inquiries.where((item) => item.status == 'open').length}',
-                    trend: _inquiriesError ?? 'Open messages',
-                  ),
-                ];
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: stats
-                      .map(
-                        (s) => SizedBox(
-                          width: wide
-                              ? (c.maxWidth - 24) / 3
-                              : (c.maxWidth - 12) / 2,
-                          child: s,
-                        ),
-                      )
-                      .toList(),
-                );
-              },
-            ),
-            const SizedBox(height: 18),
-            LayoutBuilder(
-              builder: (context, c) {
-                final wide = c.maxWidth >= 1000;
-                return Flex(
-                  direction: wide ? Axis.horizontal : Axis.vertical,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ExpandedIfWide(wide: wide, child: _listingTable()),
-                    SizedBox(width: wide ? 16 : 0, height: wide ? 0 : 16),
-                    ExpandedIfWide(wide: wide, child: _addChecklist()),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 18),
-            LayoutBuilder(
-              builder: (context, c) {
-                final wide = c.maxWidth >= 750;
-                return Flex(
-                  direction: wide ? Axis.horizontal : Axis.vertical,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ExpandedIfWide(wide: wide, child: _occupancy()),
-                    SizedBox(width: wide ? 16 : 0, height: wide ? 0 : 16),
-                    ExpandedIfWide(wide: wide, child: _recentInquiries()),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+  Widget _refreshRow() => Row(
+    children: [
+      if (_lastRefreshed != null)
+        Text('Updated ${TimeOfDay.fromDateTime(_lastRefreshed!).format(context)}', style: Theme.of(context).textTheme.bodySmall),
+      const Spacer(),
+      TextButton.icon(
+        onPressed: _refreshing ? null : _refreshAll,
+        icon: _refreshing
+            ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.refresh, size: 18),
+        label: const Text('Refresh'),
       ),
-    ),
+    ],
   );
 
-  List<_OwnerListing> get _publicListings => _listings
-      .where((listing) => listing.status == 'Approved' || listing.status == 'Active')
+  List<BoardingHouse> get _needsAttention => _listings
+      .where((l) => l.status == 'Rejected' || l.status == 'Suspended' || l.status == 'Draft' || l.hasPendingChanges)
       .toList();
+
+  Widget _dashboard() {
+    final name = (BoardMapApi.instance.user?['full_name'] as String? ?? '').split(' ').first;
+    final pending = _countStatus('Pending');
+    return PageBody(
+      onRefresh: _refreshAll,
+      children: [
+        if (_apiError != null) ...[
+          InlineNotice(
+            message: 'Your dashboard could not be refreshed. $_apiError',
+            tone: BmTone.error,
+            action: TextButton(onPressed: _refreshAll, child: const Text('Retry')),
+          ),
+          const SizedBox(height: BmSpace.md),
+        ],
+        PageHeader(
+          title: name.isEmpty ? 'Owner dashboard' : 'Welcome back, $name',
+          subtitle: 'Manage your boarding houses, availability, and renter inquiries.',
+          actions: [FilledButton.icon(onPressed: _addListing, icon: const Icon(Icons.add), label: const Text('Add boarding house'))],
+        ),
+        const SizedBox(height: BmSpace.xs),
+        _refreshRow(),
+        const SizedBox(height: BmSpace.sm),
+        if (_apiLoading)
+          const ResponsiveGrid(minItemWidth: 220, children: [
+            SkeletonBox(height: 96, radius: BmRadius.lg), SkeletonBox(height: 96, radius: BmRadius.lg),
+            SkeletonBox(height: 96, radius: BmRadius.lg), SkeletonBox(height: 96, radius: BmRadius.lg),
+          ])
+        else
+          ResponsiveGrid(minItemWidth: 220, children: [
+            StatCard(icon: Icons.home_work_outlined, label: 'Listings', value: '${_listings.length}',
+                caption: '${_publicListings.length} visible to renters', onTap: () => _navigate(1)),
+            StatCard(icon: Icons.schedule, label: 'Pending review', value: '$pending',
+                caption: 'Waiting for an administrator', tone: pending > 0 ? BmTone.warning : BmTone.neutral),
+            StatCard(icon: Icons.bed_outlined, label: 'Vacancies', value: '${_publicListings.fold<int>(0, (t, l) => t + l.availableRooms)}',
+                caption: 'Rooms and beds open now', tone: BmTone.success),
+            StatCard(icon: Icons.mark_email_unread_outlined, label: 'Unread inquiries', value: '$_unreadInquiries',
+                caption: _inquiriesError ?? 'Across all listings', tone: _unreadInquiries > 0 ? BmTone.error : BmTone.neutral,
+                onTap: () => _navigate(2)),
+          ]),
+        if (_needsAttention.isNotEmpty) ...[
+          const SizedBox(height: BmSpace.lg),
+          SurfaceCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const SectionHeader(title: 'Needs your attention', icon: Icons.priority_high),
+              const SizedBox(height: BmSpace.xs),
+              for (final l in _needsAttention.take(4))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: BoardingHouseImage(house: l, width: 48, height: 48, borderRadius: BorderRadius.circular(BmRadius.sm)),
+                  title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(switch (l.status) {
+                    'Draft' => 'Not submitted yet — finish it and submit for review.',
+                    'Rejected' => 'Needs changes: ${l.rejectionReason ?? 'see admin feedback'}',
+                    'Suspended' => 'Suspended: ${l.rejectionReason ?? 'contact BoardMap support'}',
+                    _ => 'Your latest changes are waiting for administrator review.',
+                  }, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: TextButton(onPressed: () => _editListing(l), child: Text(l.status == 'Draft' ? 'Continue' : 'Open')),
+                ),
+            ]),
+          ),
+        ],
+        const SizedBox(height: BmSpace.lg),
+        LayoutBuilder(builder: (context, c) {
+          final wide = c.maxWidth >= 1000;
+          final listings = _listingTable(limit: 4);
+          final inquiries = _recentInquiries();
+          if (!wide) return Column(children: [listings, const SizedBox(height: BmSpace.lg), inquiries]);
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 3, child: listings),
+            const SizedBox(width: BmSpace.lg),
+            Expanded(flex: 2, child: inquiries),
+          ]);
+        }),
+      ],
+    );
+  }
+
+  List<BoardingHouse> get _publicListings => _listings.where((listing) => listing.status == 'Approved').toList();
 
   int _countStatus(String status) => _listings.where((item) => item.status == status).length;
 
-  List<_OwnerListing> get _filteredOwnerListings {
+  List<BoardingHouse> get _filteredOwnerListings {
     final query = _search.text.trim().toLowerCase();
     if (query.isEmpty) return _listings;
     return _listings.where((listing) => [
       listing.name,
       listing.location,
-      listing.status,
-      listing.roomType,
+      listing.barangay,
+      ownerStatusLabel(listing),
+      ...listing.displayRoomTypes,
     ].any((value) => value.toLowerCase().contains(query))).toList();
   }
 
-  Widget _listingTable() => _panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Your Listings',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+  Widget _statusChip(BoardingHouse l) => StatusBadge.listing(l.status);
+
+  Widget _listingTable({int? limit}) {
+    final rows = _filteredOwnerListings;
+    final visible = limit == null ? rows : rows.take(limit).toList();
+    return SurfaceCard(
+      padding: const EdgeInsets.all(BmSpace.md + 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: limit == null ? 'All listings' : 'Your listings',
+            subtitle: '${_listings.length} ${_listings.length == 1 ? 'property' : 'properties'}',
+            action: limit != null && rows.length > limit
+                ? TextButton(onPressed: () => _navigate(1), child: Text('View all ${rows.length}'))
+                : null,
+          ),
+          const SizedBox(height: BmSpace.sm),
+          if (_apiLoading)
+            const Padding(padding: EdgeInsets.all(BmSpace.lg), child: Center(child: CircularProgressIndicator()))
+          else if (_listings.isEmpty)
+            EmptyState(
+              compact: true,
+              icon: Icons.add_home_outlined,
+              title: 'No listings yet',
+              message: 'Add your first boarding house. It takes about 10 minutes and you can save a draft anytime.',
+              action: FilledButton.icon(onPressed: _addListing, icon: const Icon(Icons.add), label: const Text('Add boarding house')),
+            )
+          else if (rows.isEmpty)
+            EmptyState(
+              compact: true,
+              icon: Icons.search_off,
+              title: 'No listings match “${_search.text.trim()}”',
+              action: TextButton(onPressed: () => setState(_search.clear), child: const Text('Clear search')),
+            )
+          else
+            for (var i = 0; i < visible.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              _listingRow(visible[i]),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _listingRow(BoardingHouse l) {
+    final unread = l.unreadInquiries ?? 0;
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    final theme = Theme.of(context);
+    final feedback = (l.status == 'Rejected' || l.status == 'Suspended') && l.rejectionReason != null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: BmSpace.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BoardingHouseImage(house: l, width: narrow ? 72 : 96, height: narrow ? 72 : 80, borderRadius: BorderRadius.circular(BmRadius.md)),
+          const SizedBox(width: BmSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  _statusChip(l),
+                  if (l.hasPendingChanges) const StatusBadge(label: 'Changes in review', tone: BmTone.warning, icon: Icons.edit_note),
+                  if (unread > 0)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(BmRadius.pill),
+                      onTap: () => _openInquiriesFor(l),
+                      child: StatusBadge(label: '$unread new ${unread == 1 ? 'inquiry' : 'inquiries'}', tone: BmTone.error, icon: Icons.mark_email_unread_outlined),
+                    ),
+                ]),
+                const SizedBox(height: 6),
+                Text(
+                  [l.barangay.isEmpty ? l.location : 'Brgy. ${l.barangay}', '${l.priceLabel}/mo', l.availabilityLabel].join(' · '),
+                  style: theme.textTheme.bodySmall,
                 ),
-              ),
+                if (feedback)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: InlineNotice(
+                      tone: BmTone.error,
+                      message: '${l.status == 'Suspended' ? 'Suspended' : 'Admin feedback'}: ${l.rejectionReason}',
+                    ),
+                  ),
+                if (!feedback && l.completeness.isNotEmpty && l.status != 'Draft')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Tip: ${l.completeness.first}', style: theme.textTheme.bodySmall),
+                  ),
+                if (!narrow)
+                  Padding(
+                    padding: const EdgeInsets.only(top: BmSpace.xs),
+                    child: Wrap(spacing: BmSpace.xs, runSpacing: BmSpace.xs, children: [
+                      OutlinedButton.icon(onPressed: () => _editListing(l), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit')),
+                      OutlinedButton.icon(onPressed: () => _updateAvailability(l), icon: const Icon(Icons.event_available_outlined, size: 18), label: const Text('Availability')),
+                    ]),
+                  ),
+              ],
             ),
-            TextButton(
-              onPressed: () => setState(() => _nav = 1),
-              child: const Text('View all →'),
-            ),
-          ],
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'More actions for ${l.name}',
+            onSelected: (value) => _onListingAction(l, value),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit listing'))),
+              const PopupMenuItem(value: 'availability', child: ListTile(leading: Icon(Icons.event_available_outlined), title: Text('Update availability'))),
+              const PopupMenuItem(value: 'preview', child: ListTile(leading: Icon(Icons.visibility_outlined), title: Text('Preview as renter'))),
+              const PopupMenuItem(value: 'inquiries', child: ListTile(leading: Icon(Icons.mail_outline), title: Text('View inquiries'))),
+              if (l.status == 'Draft' || l.status == 'Rejected')
+                const PopupMenuItem(value: 'submit', child: ListTile(leading: Icon(Icons.send_outlined), title: Text('Submit for review'))),
+              if (l.status == 'Approved')
+                const PopupMenuItem(value: 'pause', child: ListTile(leading: Icon(Icons.pause_circle_outline), title: Text('Pause listing'))),
+              if (l.status == 'Unavailable')
+                const PopupMenuItem(value: 'resume', child: ListTile(leading: Icon(Icons.play_circle_outline), title: Text('Resume listing'))),
+              const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onListingAction(BoardingHouse l, String action) async {
+    switch (action) {
+      case 'edit':
+        await _editListing(l);
+      case 'availability':
+        await _updateAvailability(l);
+      case 'preview':
+        await _preview(l);
+      case 'inquiries':
+        _openInquiriesFor(l);
+      case 'submit':
+        await _setStatus(l, 'Pending', 'Submitted for review.');
+      case 'pause':
+        await _confirmPause(l);
+      case 'resume':
+        await _setStatus(l, 'Approved', '${l.name} is visible to renters again.');
+      case 'delete':
+        await _confirmDelete(l);
+    }
+  }
+
+  void _openInquiriesFor(BoardingHouse l) => setState(() {
+    _inquiryHouseFilter = l.id;
+    _nav = 2;
+  });
+
+  Future<void> _preview(BoardingHouse l) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 860),
+        child: Column(children: [
+          Expanded(child: SingleChildScrollView(child: ListingDetailsView(
+            house: l,
+            showStatus: true,
+            header: l.hasPendingChanges
+                ? Container(
+                    width: double.infinity,
+                    color: _colors.tertiaryContainer,
+                    padding: const EdgeInsets.all(12),
+                    child: Text('Renters currently see this approved version. Your pending changes appear after review.',
+                        style: TextStyle(color: _colors.onTertiaryContainer)),
+                  )
+                : null,
+          ))),
+          Align(alignment: Alignment.centerRight, child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+          )),
+        ]),
+      ),
+    ),
+  );
+
+  Widget _recentInquiries() => SurfaceCard(
+    padding: const EdgeInsets.all(BmSpace.md + 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'Recent inquiries',
+          action: TextButton(onPressed: () => _navigate(2), child: const Text('View all')),
         ),
-        const SizedBox(height: 8),
-        if (_listings.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text(
-              'No listings yet. Add a boarding house to get started.',
-              textAlign: TextAlign.center,
-            ),
-          )
-        else if (_filteredOwnerListings.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Text('No listings match “${_search.text.trim()}”. Clear the dashboard search to see all properties.'),
+        const SizedBox(height: BmSpace.sm),
+        if (_inquiriesLoading)
+          const Padding(padding: EdgeInsets.all(BmSpace.md), child: Center(child: CircularProgressIndicator()))
+        else if (_inquiriesError != null)
+          InlineNotice(message: _inquiriesError!, tone: BmTone.error, action: TextButton(onPressed: _loadApiInquiries, child: const Text('Retry')))
+        else if (_inquiries.isEmpty)
+          const EmptyState(
+            compact: true,
+            icon: Icons.mail_outline,
+            title: 'No inquiries yet',
+            message: 'Questions from renters about your approved listings will appear here.',
           )
         else
-          ..._filteredOwnerListings.map(
-            (l) => Container(
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: _colors.outlineVariant)),
+          for (final inquiry in _inquiries.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: BmSpace.xs),
+              child: InquiryCard(
+                inquiry: inquiry,
+                forOwner: true,
+                onOpen: () async {
+                  await InquiryThreadScreen.open(context, (inquiry['id'] as num).toInt());
+                  _refreshAll(quiet: true);
+                },
               ),
-              child: Row(
+            ),
+      ],
+    ),
+  );
+
+  Widget _listingsPage() => PageBody(
+    onRefresh: _refreshAll,
+    children: [
+      PageHeader(
+        title: 'My listings',
+        subtitle: 'Edit details, update availability, and track approval for each property.',
+        actions: [FilledButton.icon(onPressed: _addListing, icon: const Icon(Icons.add), label: const Text('Add boarding house'))],
+      ),
+      const SizedBox(height: BmSpace.xs),
+      _refreshRow(),
+      const SizedBox(height: BmSpace.sm),
+      if (_apiError != null) ...[
+        InlineNotice(message: 'Could not load your listings. $_apiError', tone: BmTone.error,
+            action: TextButton(onPressed: _refreshAll, child: const Text('Retry'))),
+        const SizedBox(height: BmSpace.md),
+      ],
+      _listingTable(),
+    ],
+  );
+
+  Future<void> _addListing() async {
+    await ListingFormScreen.open(context);
+    if (mounted) _refreshAll();
+  }
+
+  Future<void> _editListing(BoardingHouse l) async {
+    if (l.id == null) return;
+    await ListingFormScreen.open(context, houseId: l.id);
+    if (mounted) _refreshAll();
+  }
+
+  /// Quick availability update for each room type; applies immediately without review.
+  Future<void> _updateAvailability(BoardingHouse l) async {
+    if (l.id == null) return;
+    final controllers = {for (final room in l.rooms) room.id!: TextEditingController(text: '${room.availableUnits}')};
+    final legacy = TextEditingController(text: '${l.availableRooms}');
+    String? error;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text('Availability · ${l.name}'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 46,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: _colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(Icons.house_rounded, color: _colors.onPrimaryContainer),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
+                  const Text('How many are vacant right now? This updates immediately and does not need review.'),
+                  const SizedBox(height: 12),
+                  if (l.rooms.isEmpty)
+                    TextField(controller: legacy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Available rooms', border: OutlineInputBorder()))
+                  else
+                    for (final room in l.rooms)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: TextField(
+                          controller: controllers[room.id],
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: '${room.roomType}: available ${room.isBed ? 'beds' : 'rooms'}',
+                            helperText: room.totalUnits == null ? null : 'Out of ${room.totalUnits}',
+                            border: const OutlineInputBorder(),
                           ),
                         ),
-                        Text(
-                          l.location,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 10),
-                        ),
-                        if (l.rejectionReason != null && l.status == 'Rejected')
-                          Text(
-                            'Please correct: ${l.rejectionReason}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: _colors.error),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'PHP ${l.price}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
                       ),
-                    ),
-                  ),
-                  if (MediaQuery.sizeOf(context).width > 700)
-                    Text(
-                      '${l.rooms} rooms',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: l.status == 'Active' || l.status == 'Approved'
-                          ? _colors.primaryContainer
-                          : l.status == 'Rejected'
-                              ? _colors.errorContainer
-                              : _colors.tertiaryContainer,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      l.status,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: l.status == 'Active' || l.status == 'Approved'
-                            ? _colors.onPrimaryContainer
-                            : l.status == 'Rejected'
-                                ? _colors.onErrorContainer
-                                : _colors.onTertiaryContainer,
-                      ),
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    onSelected: (v) {
-                      if (v == 'edit') _editListing(l);
-                      if (v == 'delete') _confirmDelete(l);
-                      if (v == 'toggle') _toggleListingStatus(l);
-                    },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      if (l.status == 'Active' || l.status == 'Approved' || l.status == 'Unavailable')
-                        PopupMenuItem(
-                          value: 'toggle',
-                          child: Text(l.status == 'Unavailable' ? 'Reactivate approved listing' : 'Pause listing'),
-                        ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Text('Delete'),
-                      ),
-                    ],
-                    child: const Padding(
-                      padding: EdgeInsets.all(7),
-                      child: Icon(Icons.more_vert, size: 20),
-                    ),
-                  ),
+                  if (error != null) Text(error!, style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _addListingWizard,
-            icon: const Icon(Icons.add),
-            label: const Text('Add boarding house'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _colors.primary,
-              side: BorderSide(color: _colors.primary),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _addChecklist() => _panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Add a boarding house',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 14),
-        ...[
-          'Property details',
-          'Room types & pricing',
-          'Amenities & facilities',
-          'Location pin on map',
-          'Rules & requirements',
-          'Photos & contact details',
-        ].map(
-          (s) => Padding(
-            padding: const EdgeInsets.only(bottom: 13),
-            child: Row(
-              children: [
-                Icon(Icons.check_circle_rounded, color: _colors.primary, size: 19),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    s,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: _addListingWizard,
-            icon: const Icon(Icons.add),
-            label: const Text('Create listing'),
-            style: FilledButton.styleFrom(backgroundColor: _colors.primary),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _occupancy() => _panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Listing status', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        const Text('Counts from your saved properties. Room occupancy is not tracked yet.', style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: ['Pending', 'Approved', 'Rejected', 'Unavailable', 'Draft'].map((status) {
-            final count = _listings.where((listing) =>
-              status == 'Approved'
-                  ? listing.status == 'Approved' || listing.status == 'Active'
-                  : listing.status == status,
-            ).length;
-            return Chip(label: Text('$status: $count'));
-          }).toList(),
-        ),
-      ],
-    ),
-  );
-
-  Widget _recentInquiries() => _panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Recent Renter Inquiries',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => _showInquiries(),
-              child: const Text('View all →'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final rooms = <Map<String, Object?>>[];
+                  for (final room in l.rooms) {
+                    final value = int.tryParse(controllers[room.id]!.text.trim());
+                    if (value == null || value < 0) throw ApiException('${room.roomType}: enter a whole number.');
+                    rooms.add({'id': room.id, 'available_units': value});
+                  }
+                  final legacyValue = l.rooms.isEmpty ? int.tryParse(legacy.text.trim()) : null;
+                  if (l.rooms.isEmpty && (legacyValue == null || legacyValue < 0)) throw const ApiException('Enter a whole number.');
+                  await BoardMapApi.instance.updateAvailability(l.id!, rooms, availableRooms: legacyValue);
+                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                } on ApiException catch (e) {
+                  setDialogState(() => error = e.message);
+                }
+              },
+              child: const Text('Save and confirm'),
             ),
           ],
         ),
-        if (_inquiriesLoading)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (_inquiriesError != null)
-          ListTile(title: Text(_inquiriesError!), trailing: IconButton(tooltip: 'Retry', onPressed: _loadApiInquiries, icon: const Icon(Icons.refresh)))
-        else if (_inquiries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 18),
-            child: Text('No renter inquiries yet. Messages sent to your approved listings will appear here.'),
-          ),
-        ..._inquiries
-            .take(3)
-            .map(
-              (i) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: _colors.primaryContainer,
-                      child: Text(
-                        i.name.isNotEmpty ? i.name[0] : '?',
-                        style: TextStyle(
-                          color: _colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            i.name,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            i.message,
-                            style: const TextStyle(
-                              fontSize: 10,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      i.time,
-                      style: const TextStyle(
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-      ],
-    ),
-  );
-
-  Widget _listingsPage() => SingleChildScrollView(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'My Listings',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _addListingWizard,
-              icon: const Icon(Icons.add),
-              label: const Text('Add property'),
-            style: FilledButton.styleFrom(backgroundColor: _colors.primary),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        if (_apiLoading)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
-            ),
-          )
-        else if (_apiError != null)
-          Text(
-            'Could not load your listings. $_apiError',
-            style: TextStyle(color: _colors.error),
-          )
-        else
-          _listingTable(),
-      ],
-    ),
-  );
-
-  Widget _panel({required Widget child}) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(17),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(17),
-      border: Border.all(color: _colors.outlineVariant),
-      boxShadow: [
-        BoxShadow(
-          color: _colors.shadow.withValues(alpha: .08),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
-        ),
-      ],
-    ),
-    child: child,
-  );
-
-  Future<void> _addListingWizard() async {
-    final draft = await showDialog<_ListingDraft>(
-      context: context,
-      builder: (_) => const _OwnerListingWizardDialog(),
+      ),
     );
-    if (draft == null || !mounted) return;
-    final listing = draft.listing;
-    var listingCreated = false;
-    try {
-      var saved = await BoardMapApi.instance.createHouse(listing.toApiJson());
-      listingCreated = true;
-      if (!mounted) return;
-      setState(() => _listings.add(_OwnerListing.fromApiJson(saved)));
-      for (final image in draft.images) {
-        saved = await BoardMapApi.instance.uploadHouseImage(
-          (saved['id'] as num).toInt(),
-          image.name,
-          image.bytes,
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        final index = _listings.indexWhere((row) => row.id == (saved['id'] as num).toInt());
-        if (index >= 0) _listings[index] = _OwnerListing.fromApiJson(saved);
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(listing.status == 'Draft'
-            ? '${listing.name} was saved as a draft.'
-            : '${listing.name} was submitted for administrator review.')),
-      );
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(listingCreated
-                ? 'The listing was submitted, but a photo could not be uploaded: $error'
-                : error.toString())));
-        _loadApiListings();
-      }
+    for (final controller in controllers.values) {
+      controller.dispose();
     }
+    legacy.dispose();
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Availability updated and confirmed.')));
+      _refreshAll(quiet: true);
+    }
+  }
+
+  Future<void> _setStatus(BoardingHouse l, String status, String success) async {
+    if (l.id == null) return;
+    try {
+      await BoardMapApi.instance.updateOwnerListingStatus(l.id!, status);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(success)));
+    } catch (error) {
+      if (!mounted) return;
+      final message = error.toString();
+      final incomplete = message.startsWith('Complete these');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message),
+        action: incomplete ? SnackBarAction(label: 'Edit', onPressed: () => _editListing(l)) : null,
+      ));
+    }
+    _refreshAll(quiet: true);
+  }
+
+  Future<void> _confirmPause(BoardingHouse l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Pause ${l.name}?'),
+        content: const Text('Renters will not see it until you resume it. You can resume it any time without a new review.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Pause')),
+        ],
+      ),
+    );
+    if (ok == true) await _setStatus(l, 'Unavailable', '${l.name} is paused.');
   }
 
   Future<void> _logout() async {
@@ -751,14 +649,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         title: const Text('Log out?'),
         content: const Text('You can sign in again at any time.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Log out'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Log out')),
         ],
       ),
     );
@@ -770,988 +662,41 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
-  Future<void> _editListing(_OwnerListing l) async {
-    final name = TextEditingController(text: l.name);
-    final location = TextEditingController(text: l.location);
-    final description = TextEditingController(text: l.description);
-    final roomType = TextEditingController(text: l.roomType);
-    final price = TextEditingController(text: '${l.price}');
-    final rooms = TextEditingController(text: '${l.rooms}');
-    final rules = TextEditingController(text: l.rules);
-    final latitude = TextEditingController(text: l.latitude?.toString() ?? '');
-    final longitude = TextEditingController(text: l.longitude?.toString() ?? '');
-    final result = await showDialog<_OwnerListing>(
+  Future<void> _confirmDelete(BoardingHouse l) async {
+    final inquiries = l.openInquiries ?? 0;
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Edit listing'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Property name', hintText: "Example: Maria's Boarding House"),
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: location, maxLines: 2, decoration: const InputDecoration(labelText: 'Complete address')),
-              const SizedBox(height: 10),
-              TextField(controller: description, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Property description')),
-              const SizedBox(height: 10),
-              TextField(controller: roomType, decoration: const InputDecoration(labelText: 'Room type', hintText: 'Solo or shared')),
-              const SizedBox(height: 10),
-              TextField(
-                controller: price,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Monthly price (₱)', hintText: 'Example: 2500'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: rooms,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Available rooms', hintText: 'Example: 3'),
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: rules, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'House rules')),
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(child: TextField(controller: latitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: const InputDecoration(labelText: 'Latitude'))),
-                const SizedBox(width: 8),
-                Expanded(child: TextField(controller: longitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: const InputDecoration(labelText: 'Longitude'))),
-              ]),
-              const SizedBox(height: 5),
-              const Text('Enter both coordinates from a verified map location. Do not guess.', style: TextStyle( fontSize: 12)),
-            ],
-          )),
+        title: const Text('Delete listing?'),
+        content: Text(
+          'Permanently remove "${l.name}", its photos, and its inquiry history?'
+          '${inquiries > 0 ? '\n\nIt has $inquiries open ${inquiries == 1 ? 'inquiry' : 'inquiries'}. Consider pausing it instead.' : ''}',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          if (l.status == 'Approved')
+            TextButton(onPressed: () {
+              Navigator.pop(ctx, false);
+              _setStatus(l, 'Unavailable', '${l.name} is paused.');
+            }, child: const Text('Pause instead')),
           FilledButton(
-            onPressed: () {
-              final p = int.tryParse(price.text);
-              final r = int.tryParse(rooms.text);
-              final lat = double.tryParse(latitude.text.trim());
-              final lon = double.tryParse(longitude.text.trim());
-              if (name.text.trim().isEmpty ||
-                  location.text.trim().isEmpty ||
-                  p == null ||
-                  r == null ||
-                  p <= 0 ||
-                  r < 0 ||
-                  (latitude.text.trim().isEmpty != longitude.text.trim().isEmpty) ||
-                  (latitude.text.trim().isNotEmpty && (lat == null || lat < -90 || lat > 90)) ||
-                  (longitude.text.trim().isNotEmpty && (lon == null || lon < -180 || lon > 180))) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(
-                    content: Text('Check the name, address, price, room count, and coordinate pair.'),
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(
-                ctx,
-                _OwnerListing(
-                  name.text.trim(),
-                  location.text.trim(),
-                  p,
-                  r,
-                  l.status,
-                  description: description.text.trim(),
-                  roomType: roomType.text.trim(),
-                  amenities: l.amenities,
-                  rules: rules.text.trim(),
-                  curfewDetails: l.curfewDetails,
-                  safetyFeatures: l.safetyFeatures,
-                  utilityDetails: l.utilityDetails,
-                  genderPolicy: l.genderPolicy,
-                  depositTerms: l.depositTerms,
-                  campusDistanceKm: l.campusDistanceKm,
-                  latitude: lat,
-                  longitude: lon,
-                ),
-              );
-            },
-            child: const Text('Save'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error, foregroundColor: Theme.of(ctx).colorScheme.onError),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
-    name.dispose();
-    location.dispose();
-    description.dispose();
-    roomType.dispose();
-    price.dispose();
-    rooms.dispose();
-    rules.dispose();
-    latitude.dispose();
-    longitude.dispose();
-    if (result != null && mounted) {
-      if (l.id == null) return;
-      try {
-        final updated = await BoardMapApi.instance.updateHouse(
-          l.id!,
-          result.toApiPatchJson(),
-        );
-        if (!mounted) return;
-        setState(
-          () => _listings[_listings.indexOf(l)] = _OwnerListing.fromApiJson(
-            updated,
-          ),
-        );
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(l.status == 'Rejected' || l.status == 'Approved'
-              ? 'Changes saved.'
-              : 'Listing changes saved.'),
-        ));
-      } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(error.toString())));
-        }
-      }
-    }
-  }
-
-  Future<void> _toggleListingStatus(_OwnerListing listing) async {
-    final index = _listings.indexOf(listing);
-    if (index < 0 || listing.id == null) return;
-    final nextStatus = listing.status == 'Unavailable' ? 'Approved' : 'Unavailable';
+    if (ok != true || l.id == null) return;
     try {
-      final updated = await BoardMapApi.instance.updateOwnerListingStatus(
-        listing.id!,
-        nextStatus,
-      );
+      await BoardMapApi.instance.deleteHouse(l.id!);
       if (!mounted) return;
-      setState(() => _listings[index] = _OwnerListing.fromApiJson(updated));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${l.name} was deleted.')));
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
+    _refreshAll(quiet: true);
   }
-
-  void _confirmDelete(_OwnerListing l) => showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Delete listing?'),
-      content: Text('Remove "${l.name}" from your listings?'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () async {
-            if (l.id == null) return;
-            try {
-              await BoardMapApi.instance.deleteHouse(l.id!);
-              if (!mounted) return;
-              setState(() => _listings.remove(l));
-              if (ctx.mounted) Navigator.pop(ctx);
-            } catch (error) {
-              if (mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(error.toString())));
-              }
-            }
-          },
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-          ),
-          child: const Text('Delete'),
-        ),
-      ],
-    ),
-  );
-
-  void _showInquiries() => setState(() => _nav = 2);
-}
-
-class _OwnerListing {
-  _OwnerListing(
-    this.name,
-    this.location,
-    this.price,
-    this.rooms,
-    this.status, {
-    this.description = '',
-    this.roomType = 'Not specified',
-    this.amenities = const [],
-    this.rules = '',
-    this.curfewDetails = '',
-    this.safetyFeatures = const [],
-    this.utilityDetails = const [],
-    this.genderPolicy = '',
-    this.depositTerms = '',
-    this.campusDistanceKm,
-    this.latitude,
-    this.longitude,
-    this.id,
-    this.rejectionReason,
-  });
-  final int? id;
-  final String? rejectionReason;
-  final String name, location, status;
-  final int price, rooms;
-  final String description, roomType, rules;
-  final List<String> amenities;
-  final String curfewDetails, genderPolicy, depositTerms;
-  final List<String> safetyFeatures, utilityDetails;
-  final double? campusDistanceKm, latitude, longitude;
-  Map<String, Object?> toApiJson() => {
-    'name': name,
-    'location': location,
-    'price': price,
-    'available_rooms': rooms,
-    'status': status,
-    'description': description,
-    'room_type': roomType,
-    'amenities': amenities,
-    'rules': rules,
-    'curfew_details': curfewDetails,
-    'safety_features': safetyFeatures,
-    'utility_details': utilityDetails,
-    'gender_policy': genderPolicy,
-    'deposit_terms': depositTerms,
-    'campus_distance_km': campusDistanceKm,
-    'latitude': latitude,
-    'longitude': longitude,
-  };
-  Map<String, Object?> toApiPatchJson() {
-    final data = toApiJson()..remove('status');
-    return data;
-  }
-  factory _OwnerListing.fromApiJson(Map<String, dynamic> json) => _OwnerListing(
-    json['name'] as String? ?? 'Untitled listing',
-    json['location'] as String? ?? '',
-    json['price'] is num
-        ? (json['price'] as num).round()
-        : int.tryParse('${json['price']}') ?? 0,
-    (json['available_rooms'] as num?)?.toInt() ?? 0,
-    json['status'] as String? ?? 'Pending',
-    description: json['description'] as String? ?? '',
-    roomType: json['room_type'] as String? ?? '',
-    amenities:
-        (json['amenities'] as List?)?.whereType<String>().toList() ?? const [],
-    rules: json['rules'] as String? ?? '',
-    curfewDetails: json['curfew_details'] as String? ?? '',
-    safetyFeatures:
-        (json['safety_features'] as List?)?.whereType<String>().toList() ??
-        const [],
-    utilityDetails:
-        (json['utility_details'] as List?)?.whereType<String>().toList() ??
-        const [],
-    genderPolicy: json['gender_policy'] as String? ?? '',
-    depositTerms: json['deposit_terms'] as String? ?? '',
-    campusDistanceKm: json['campus_distance_km'] is num
-        ? (json['campus_distance_km'] as num).toDouble()
-        : double.tryParse('${json['campus_distance_km']}'),
-    latitude: (json['latitude'] as num?)?.toDouble(),
-    longitude: (json['longitude'] as num?)?.toDouble(),
-    id: (json['id'] as num?)?.toInt(),
-    rejectionReason: json['rejection_reason'] as String?,
-  );
-
-}
-
-class _OwnerListingWizardDialog extends StatefulWidget {
-  const _OwnerListingWizardDialog();
-  @override
-  State<_OwnerListingWizardDialog> createState() =>
-      _OwnerListingWizardDialogState();
-}
-
-class _OwnerListingWizardDialogState extends State<_OwnerListingWizardDialog> {
-  ColorScheme get _colors => Theme.of(context).colorScheme;
-  final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _location = TextEditingController();
-  final _description = TextEditingController();
-  final _roomType = TextEditingController();
-  final _price = TextEditingController();
-  final _rooms = TextEditingController();
-  final _rules = TextEditingController();
-  final _curfew = TextEditingController();
-  final _safety = TextEditingController();
-  final _utilities = TextEditingController();
-  final _genderPolicy = TextEditingController();
-  final _depositTerms = TextEditingController();
-  final _campusDistance = TextEditingController();
-  final _latitude = TextEditingController();
-  final _longitude = TextEditingController();
-  final Set<String> _selectedAmenities = {};
-  final List<PickedBoardMapImage> _selectedImages = [];
-
-  Future<void> _chooseCoordinatesOnMap() async {
-    final enteredLatitude = double.tryParse(_latitude.text.trim());
-    final enteredLongitude = double.tryParse(_longitude.text.trim());
-    final initialLatitude = enteredLatitude != null && enteredLatitude >= -90 && enteredLatitude <= 90
-        ? enteredLatitude
-        : 9.1234;
-    final initialLongitude = enteredLongitude != null && enteredLongitude >= -180 && enteredLongitude <= 180
-        ? enteredLongitude
-        : 125.5398;
-    final initialPoint = LatLng(initialLatitude, initialLongitude);
-    final point = await showDialog<LatLng>(
-      context: context,
-      builder: (dialogContext) {
-        LatLng? selectedPoint;
-        return StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: const Text('Set property location'),
-            content: SizedBox(
-              width: 520,
-              height: 390,
-              child: Column(
-                children: [
-                  const Text('Tap the map at the property entrance. Confirm the pin is in Cabadbaran City.'),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: FlutterMap(
-                      options: MapOptions(
-                        initialCenter: initialPoint,
-                        initialZoom: 15,
-                        maxZoom: 19,
-                        onTap: (_, location) => setDialogState(() => selectedPoint = location),
-                      ),
-                      children: [
-                        TileLayer(
-                          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          userAgentPackageName: 'com.boardmap.boardmap_project',
-                          maxZoom: 19,
-                        ),
-                        if (selectedPoint != null)
-                          MarkerLayer(markers: [Marker(
-                            point: selectedPoint!,
-                            width: 42,
-                            height: 48,
-                            child: Icon(Icons.location_pin, color: _colors.primary, size: 42),
-                          )]),
-                      ],
-                    ),
-                  ),
-                  if (selectedPoint != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text('${selectedPoint!.latitude.toStringAsFixed(6)}, ${selectedPoint!.longitude.toStringAsFixed(6)}'),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-              FilledButton(
-                onPressed: selectedPoint == null ? null : () => Navigator.pop(dialogContext, selectedPoint),
-                child: const Text('Use this location'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (!mounted || point == null) return;
-    setState(() {
-      _latitude.text = point.latitude.toStringAsFixed(6);
-      _longitude.text = point.longitude.toStringAsFixed(6);
-    });
-  }
-  static const _amenityOptions = [
-    'Wi-Fi', 'Bed', 'Mattress', 'Cabinet', 'Study table', 'Chair',
-    'Electric fan', 'Air conditioning', 'Window ventilation',
-    'Private bathroom', 'Shared bathroom', 'Hot and cold shower',
-    'Electricity', 'Water supply', 'Water heater', 'Laundry area',
-    'Washing machine', 'Drinking water', 'Shared kitchen', 'Dining area',
-    'Refrigerator', 'CCTV', 'Security guard', 'Gated entrance',
-    'Secure door locks', 'Fire extinguisher', 'Emergency exit',
-    'Motorcycle parking', 'Car parking', 'Visitor waiting area',
-    'Garbage disposal',
-  ];
-  int _step = 0;
-  static const _titles = [
-    'Property details',
-    'Room types and pricing',
-    'Amenities, photos, and rules',
-  ];
-
-  @override
-  void dispose() {
-    for (final controller in [
-      _name,
-      _location,
-      _description,
-      _roomType,
-      _price,
-      _rooms,
-      _rules,
-      _curfew,
-      _safety,
-      _utilities,
-      _genderPolicy,
-      _depositTerms,
-      _campusDistance,
-      _latitude,
-      _longitude,
-    ]) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Add boarding house'),
-        const SizedBox(height: 8),
-        Text(
-          'Step ${_step + 1} of 3 | ${_titles[_step]}',
-          style: const TextStyle(fontSize: 12),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: List.generate(
-            3,
-            (index) => Expanded(
-              child: Container(
-                margin: const EdgeInsets.only(right: 5),
-                height: 4,
-                decoration: BoxDecoration(
-                  color: index <= _step ? _colors.primary : _colors.outlineVariant,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-    content: SizedBox(
-      width: 460,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_step == 0) ...[
-                TextFormField(
-                  controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: 'Property name',
-                    hintText: "Example: Maria's Boarding House",
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a property name.'
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _location,
-                  decoration: const InputDecoration(
-                    labelText: 'Complete address',
-                    hintText: 'Example: Purok 2, Barangay Poblacion, Cabadbaran City',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a location.'
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _latitude,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                          signed: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Latitude (optional)',
-                          hintText: '9.1234',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: _validateLatitude,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _longitude,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                          signed: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Longitude (optional)',
-                          hintText: '125.5398',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: _validateLongitude,
-                      ),
-                    ),
-                  ],
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _chooseCoordinatesOnMap,
-                    icon: const Icon(Icons.map_outlined),
-                    label: const Text('Choose location on map'),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                    'Optional: add verified map coordinates to place the listing pin accurately. Do not guess.',
-                  style: TextStyle(fontSize: 11),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _description,
-                  minLines: 2,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Property description',
-                    hintText: 'Describe the property in your own words.',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ] else if (_step == 1) ...[
-                TextFormField(
-                  controller: _roomType,
-                  decoration: const InputDecoration(
-                    labelText: 'Room types',
-                    hintText: 'Example: Solo rooms and shared rooms',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Describe the room types.'
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _price,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Monthly price (PHP)',
-                    hintText: 'Example: 2500 per month',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    final parsed = int.tryParse(value ?? '');
-                    return parsed == null || parsed <= 0
-                        ? 'Enter a price greater than zero.'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _rooms,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Available rooms',
-                    hintText: 'Example: 3 rooms currently available',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    final parsed = int.tryParse(value ?? '');
-                    return parsed == null || parsed < 0
-                        ? 'Enter a valid room count.'
-                        : null;
-                  },
-                ),
-              ] else ...[
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('What does your property provide?', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-                const SizedBox(height: 4),
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Select only features tenants can actually use. You may leave any item unselected.', style: TextStyle( fontSize: 12)),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: _amenityOptions.map((amenity) => FilterChip(
-                    label: Text(amenity),
-                    selected: _selectedAmenities.contains(amenity),
-                    onSelected: (selected) => setState(() {
-                      if (selected) { _selectedAmenities.add(amenity); } else { _selectedAmenities.remove(amenity); }
-                    }),
-                  )).toList(),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _rules,
-                  minLines: 2,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'House rules and requirements',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _curfew,
-                  decoration: const InputDecoration(
-                    labelText: 'Curfew',
-                    hintText: 'No curfew or 10 PM',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _safety,
-                  decoration: const InputDecoration(
-                    labelText: 'Safety features',
-                    hintText: 'CCTV, gated, guard',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _utilities,
-                  decoration: const InputDecoration(
-                    labelText: 'Utility billing',
-                    hintText: 'Water included, submetered electricity',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _genderPolicy,
-                  decoration: const InputDecoration(
-                    labelText: 'Gender policy',
-                    hintText: 'Female only, male only, co-ed',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _depositTerms,
-                  decoration: const InputDecoration(
-                    labelText: 'Deposit and advance terms',
-                    hintText: '1 month deposit + 1 month advance',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _campusDistance,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Distance from CSU Main Campus (km)',
-                    hintText: 'e.g. 1.2',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Align(alignment: Alignment.centerLeft, child: Text('Photos (optional)', style: TextStyle(fontWeight: FontWeight.w700))),
-                const Text('PNG, JPG, or WebP. Up to 5 MB each and 8 per listing.', style: TextStyle( fontSize: 12)),
-                const SizedBox(height: 8),
-                Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-                  onPressed: _pickPhotos,
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: const Text('Choose property photos'),
-                )),
-                if (_selectedImages.isNotEmpty)
-                  Wrap(spacing: 8, runSpacing: 8, children: _selectedImages.asMap().entries.map((entry) => Stack(
-                    children: [
-                      Image.memory(entry.value.bytes, width: 80, height: 72, fit: BoxFit.cover),
-                      Positioned(right: 0, top: 0, child: IconButton.filledTonal(
-                        tooltip: 'Remove photo',
-                        onPressed: () => setState(() => _selectedImages.removeAt(entry.key)),
-                        icon: const Icon(Icons.close, size: 16),
-                      )),
-                    ],
-                  )).toList()),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      if (_step > 0)
-        TextButton(
-          onPressed: () => setState(() => _step--),
-          child: const Text('Back'),
-        ),
-      if (_step < 2)
-        FilledButton(
-          onPressed: () {
-            if (_formKey.currentState?.validate() == true) {
-              setState(() => _step++);
-            }
-          },
-          child: const Text('Continue'),
-        )
-      else ...[
-        TextButton(onPressed: _saveDraft, child: const Text('Save draft')),
-        FilledButton(
-          onPressed: () {
-            if (_formKey.currentState?.validate() != true) return;
-            Navigator.pop(context, _makeDraft('Pending'));
-          },
-          child: const Text('Submit for review'),
-        ),
-      ],
-    ],
-  );
-
-  _OwnerListing _makeListing(String status) => _OwnerListing(
-    _name.text.trim(),
-    _location.text.trim(),
-    int.tryParse(_price.text) ?? 0,
-    int.tryParse(_rooms.text) ?? 0,
-    status,
-    description: _description.text.trim(),
-    roomType: _roomType.text.trim(),
-    amenities: _selectedAmenities.toList()..sort(),
-    rules: _rules.text.trim(),
-    curfewDetails: _curfew.text.trim(),
-    safetyFeatures: _safety.text
-        .split(',')
-        .map((item) => item.trim())
-        .where((item) => item.isNotEmpty)
-        .toList(),
-    utilityDetails: _utilities.text
-        .split(',')
-        .map((item) => item.trim())
-        .where((item) => item.isNotEmpty)
-        .toList(),
-    genderPolicy: _genderPolicy.text.trim(),
-    depositTerms: _depositTerms.text.trim(),
-    campusDistanceKm: double.tryParse(_campusDistance.text.trim()),
-    latitude: double.tryParse(_latitude.text.trim()),
-    longitude: double.tryParse(_longitude.text.trim()),
-  );
-
-  String? _validateLatitude(String? value) {
-    final coordinate = value?.trim() ?? '';
-    if (coordinate.isEmpty && _longitude.text.trim().isNotEmpty ||
-        coordinate.isNotEmpty && _longitude.text.trim().isEmpty) {
-      return 'Enter both coordinates or leave both blank.';
-    }
-    if (coordinate.isEmpty) return null;
-    final number = double.tryParse(coordinate);
-    return number == null || number < -90 || number > 90
-        ? 'Use a latitude from -90 to 90.'
-        : null;
-  }
-
-  String? _validateLongitude(String? value) {
-    final coordinate = value?.trim() ?? '';
-    if (coordinate.isEmpty && _latitude.text.trim().isNotEmpty ||
-        coordinate.isNotEmpty && _latitude.text.trim().isEmpty) {
-      return 'Enter both coordinates or leave both blank.';
-    }
-    if (coordinate.isEmpty) return null;
-    final number = double.tryParse(coordinate);
-    return number == null || number < -180 || number > 180
-        ? 'Use a longitude from -180 to 180.'
-        : null;
-  }
-
-  void _saveDraft() {
-    if (_name.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Add a property name to save this draft.'),
-        ),
-      );
-      return;
-    }
-    final price = int.tryParse(_price.text.trim());
-    final rooms = int.tryParse(_rooms.text.trim());
-    final hasLatitude = _latitude.text.trim().isNotEmpty;
-    final hasLongitude = _longitude.text.trim().isNotEmpty;
-    if (_location.text.trim().isEmpty || price == null || price <= 0 ||
-        rooms == null || rooms < 0 || hasLatitude != hasLongitude ||
-        _validateLatitude(_latitude.text) != null ||
-        _validateLongitude(_longitude.text) != null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('To save a draft, add the address, monthly price, room count, and both coordinates or leave both blank.'),
-      ));
-      return;
-    }
-    Navigator.pop(context, _makeDraft('Draft'));
-  }
-
-  _ListingDraft _makeDraft(String status) => (
-    listing: _makeListing(status),
-    images: List.unmodifiable(_selectedImages),
-  );
-
-  Future<void> _pickPhotos() async {
-    try {
-      final remaining = 8 - _selectedImages.length;
-      if (remaining <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A listing can have up to 8 photos.')));
-        return;
-      }
-      final picked = await pickBoardMapImages();
-      final allowed = picked.take(remaining).where((photo) => photo.bytes.length <= 5 * 1024 * 1024).toList();
-      if (!mounted) return;
-      setState(() => _selectedImages.addAll(allowed));
-      final skipped = picked.length - allowed.length;
-      if (skipped > 0) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Some photos were skipped. Choose PNG, JPG, or WebP files under 5 MB each, up to 8 total.')));
-      }
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not read those photos: $error')));
-    }
-  }
-}
-
-class _Inquiry {
-  const _Inquiry(this.name, this.message, this.time, this.status);
-  final String name, message, time, status;
-}
-
-class _OwnerHero extends StatelessWidget {
-  const _OwnerHero({required this.compact});
-  final bool compact;
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-    width: double.infinity,
-    height: compact ? 184 : 176,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        Image.asset('lib/assets/images/cabadbaran_city.png', fit: BoxFit.cover),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: dark
-                  ? [const Color(0xF0101713), const Color(0xD9101713), const Color(0x70101713), Colors.transparent]
-                  : [const Color(0xFFF7FAF8), const Color(0xE6F7FAF8), const Color(0x99F7FAF8), Colors.transparent],
-              stops: [0, .42, .68, 1],
-            ),
-          ),
-        ),
-        Positioned(
-          right: 24,
-          bottom: -18,
-          child: Icon(
-            Icons.cottage_rounded,
-            size: compact ? 125 : 165,
-            color: colors.primary.withValues(alpha: .5),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.all(compact ? 20 : 26),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'OWNER DASHBOARD',
-                style: TextStyle(
-                  fontSize: 10,
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w900,
-                  color: dark ? colors.primary : _green,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Manage your\nboarding houses',
-                style: TextStyle(
-                  fontSize: compact
-                      ? (MediaQuery.sizeOf(context).width < 360 ? 24 : 27)
-                      : 34,
-                  height: 1.05,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -.7,
-                  color: dark ? colors.onSurface : _deepGreen,
-                ),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                'Grow your rental business with CBR BoardMap.',
-                style: TextStyle(fontSize: 13, color: dark ? colors.onSurfaceVariant : _deepGreen),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.trend,
-  });
-  final IconData icon;
-  final String label, value, trend;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: Theme.of(context).colorScheme.primary, size: 24),
-        const SizedBox(height: 10),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 27,
-            fontWeight: FontWeight.w900,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          trend,
-          style: TextStyle(
-            fontSize: 10,
-            color: Theme.of(context).colorScheme.primary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class ExpandedIfWide extends StatelessWidget {

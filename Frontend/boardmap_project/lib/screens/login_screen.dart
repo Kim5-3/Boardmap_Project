@@ -1,16 +1,20 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import '../design/tokens.dart';
+import '../widgets/auth_decor.dart';
+
 import 'package:boardmap_project/screens/renter_home_screen.dart';
 import 'package:boardmap_project/screens/owner_home_screen.dart';
 import 'package:boardmap_project/screens/admin_home_screen.dart';
+import 'package:boardmap_project/screens/server_settings_screen.dart';
 import 'package:boardmap_project/services/api_service.dart';
 import 'package:boardmap_project/theme_controller.dart';
 
-const Color _green = Color(0xFF00843D);
-const Color _deepGreen = Color(0xFF003D2D);
-const Color _borderColor = Color(0xFFDCEBE1);
-const Color _errorRed = Color(0xFFD32F2F);
-const Color _successGreen = Color(0xFF16834A);
+const Color _green = BmColors.primary;
+const Color _deepGreen = BmColors.primaryDark;
+const Color _errorRed = BmColors.error;
+const Color _successGreen = BmColors.success;
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.startInRegister = false});
@@ -21,6 +25,13 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // Form-side colors follow the theme so text stays readable in light and dark mode.
+  // (The photo panel keeps its fixed navy overlays.)
+  Color get _accent => authAccent(context);
+  Color get _onAccent => Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF0B1F36)
+      : Colors.white;
+
   final _formKey = GlobalKey<FormState>();
 
   final _firstNameController = TextEditingController();
@@ -100,29 +111,28 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       if (_createAccount) {
         await BoardMapApi.instance.register(
-              fullName:
-                  '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}',
-              email: _emailController.text.trim(),
-              password: _passwordController.text,
-              role: _selectedRole!,
-              contactNumber: _contactController.text.trim(),
-            );
+          fullName:
+              '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}',
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+          role: _selectedRole!,
+          contactNumber: _contactController.text.trim(),
+        );
         if (!mounted) return;
         setState(() {
           _isLoading = false;
           _createAccount = false;
           _roleConfirmed = false;
-          _successMessage =
-              'Account created successfully. Sign in with your email and password.';
+          _successMessage = 'Account created successfully. Sign in with your email and password.';
           _passwordController.clear();
           _confirmPasswordController.clear();
         });
         return;
       }
       final session = await BoardMapApi.instance.login(
-              _emailController.text.trim(),
-              _passwordController.text,
-            );
+        _emailController.text.trim(),
+        _passwordController.text,
+      );
       if (!mounted) return;
       setState(() => _isLoading = false);
       final user = session['user'] as Map<String, dynamic>;
@@ -210,7 +220,7 @@ class _LoginScreenState extends State<LoginScreen> {
               gradient: LinearGradient(
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
-                colors: [Color(0xFF277A83), _deepGreen, Color(0xFF00291F)],
+                colors: [Color(0xFF1F4E7A), _deepGreen, Color(0xFF0B1F36)],
               ),
             ),
           ),
@@ -247,7 +257,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => Text(
                   'CBR BoardMap',
-                  style: GoogleFonts.poppins(
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
                     color: Colors.white,
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
@@ -256,7 +267,8 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               Text(
                 'BoardMap',
-                style: GoogleFonts.poppins(
+                style: TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
                   fontSize: compact ? 18 : 22,
@@ -284,7 +296,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(width: 7),
                     Text(
                       'CABADBARAN CITY',
-                      style: GoogleFonts.poppins(
+                      style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: Colors.white,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -302,7 +315,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextSpan(
                       text: 'Plan your future.',
                       style: TextStyle(
-                        color: const Color(0xFF4BFF91),
+                        color: const Color(0xFF7FE0D6),
                         shadows: [
                           Shadow(
                             color: Colors.black.withValues(alpha: .35),
@@ -314,7 +327,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ],
                 ),
-                style: GoogleFonts.poppins(
+                style: TextStyle(
+                  fontFamily: 'Roboto',
                   fontSize: compact ? 24 : 39,
                   height: 1.15,
                   fontWeight: FontWeight.w800,
@@ -332,7 +346,8 @@ class _LoginScreenState extends State<LoginScreen> {
               SizedBox(height: compact ? 7 : 16),
               Text(
                 compact ? 'Discover boarding houses in Cabadbaran City.' : 'Discover boarding houses with a smarter,\nmap-based way to explore your next home.',
-                style: GoogleFonts.poppins(
+                style: TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.white,
                   fontSize: compact ? 13 : 15,
                   height: 1.6,
@@ -373,16 +388,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     const Icon(
                       Icons.location_on,
-                      color: Color(0xFF4BFF91),
+                      color: Color(0xFF7FE0D6),
                       size: 23,
                     ),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         'Cabadbaran City, Agusan del Norte',
-                        style: GoogleFonts.poppins(
+                        style: TextStyle(
+                          fontFamily: 'Roboto',
                           color: Colors.white,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w500,
                           shadows: const [
                             Shadow(color: Colors.black, blurRadius: 3),
@@ -425,7 +441,8 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Text(
                 title,
-                style: GoogleFonts.poppins(
+                style: TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.white,
                   fontSize: compact ? 13 : 15,
                   fontWeight: FontWeight.w700,
@@ -435,7 +452,8 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 3),
               Text(
                 description,
-                style: GoogleFonts.poppins(
+                style: TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.white,
                   fontSize: compact ? 11 : 12,
                   height: 1.4,
@@ -459,23 +477,11 @@ class _LoginScreenState extends State<LoginScreen> {
           return _buildRoleSelectionPanel(compact: compact || tight);
         }
         final double horizontalPadding = compact ? 18 : (tight ? 22 : 36);
-        final double cardPadding = compact ? 20 : (tight ? 22 : 30);
-        final double fieldGap = tight ? 10 : 13;
+        final double cardPadding = compact ? 22 : (tight ? 24 : 32);
+        final double fieldGap = tight ? 12 : 14;
 
-        final formContent = Container(
+        final formContent = AuthCard(
           padding: EdgeInsets.all(cardPadding),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: colors.outlineVariant),
-            boxShadow: [
-              BoxShadow(
-                color: _deepGreen.withValues(alpha: .07),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
           child: Form(
             key: _formKey,
             child: Column(
@@ -484,44 +490,40 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: colors.secondaryContainer,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        _createAccount
-                            ? Icons.person_add_alt_1_rounded
-                            : Icons.lock_person_outlined,
-                        color: colors.primary,
-                        size: 24,
-                      ),
+                    _headerIcon(
+                      _createAccount
+                          ? Icons.person_add_alt_1_rounded
+                          : Icons.lock_person_outlined,
+                      size: 50,
                     ),
                     const Spacer(),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 11,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest,
+                        color: _accent.withValues(alpha: .10),
                         borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _accent.withValues(alpha: .28),
+                        ),
                       ),
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.verified_user_outlined,
-                            color: colors.primary,
-                            size: 14,
+                            color: _accent,
+                            size: 15,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Text(
-                            'BOARDMAP',
-                            style: GoogleFonts.poppins(
-                              color: colors.onSurface,
-                              fontSize: 10,
+                            _createAccount ? 'STEP 2 OF 2' : 'SECURE LOGIN',
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              color: _accent,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               letterSpacing: .6,
                             ),
@@ -531,86 +533,154 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ],
                 ),
-                SizedBox(height: tight ? 14 : 20),
+                SizedBox(height: tight ? 16 : 22),
                 Text(
                   _createAccount ? 'Create your account' : 'Welcome back!',
-                  style: GoogleFonts.poppins(
-                    fontSize: compact ? 26 : (tight ? 27 : 31),
-                    height: 1.2,
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
+                    fontSize: compact ? 27 : (tight ? 28 : 32),
+                    height: 1.15,
                     color: colors.onSurface,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: -.8,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
                   _createAccount
                       ? 'Join BoardMap and discover your next home.'
                       : 'Sign in to continue exploring BoardMap.',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
+                    fontSize: 14,
                     color: colors.onSurfaceVariant,
-                    height: 1.6,
+                    height: 1.5,
                   ),
                 ),
+                if (!_createAccount) ...[
+                  SizedBox(height: tight ? 12 : 16),
+                  const Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AuthTrustChip(
+                        icon: Icons.verified_outlined,
+                        label: 'Admin-reviewed listings',
+                      ),
+                      AuthTrustChip(
+                        icon: Icons.location_on_outlined,
+                        label: 'Map search',
+                      ),
+                    ],
+                  ),
+                ],
                 if (_successMessage case final success?) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: colors.secondaryContainer,
+                      color: _successGreen.withValues(alpha: .12),
                       borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      success,
-                      style: TextStyle(
-                        color: colors.onSecondaryContainer,
-                        fontWeight: FontWeight.w600,
+                      border: Border.all(
+                        color: _successGreen.withValues(alpha: .4),
                       ),
                     ),
-                  ),
-                ],
-                SizedBox(height: tight ? 18 : 24),
-
-                if (_createAccount) ...[
-                  _inputField(
-                    controller: _firstNameController,
-                    label: 'First name',
-                    icon: Icons.person_outline_rounded,
-                    validator: _required,
-                    requiredField: true,
-                    compact: compact || tight,
-                  ),
-                  SizedBox(height: fieldGap),
-                  _inputField(
-                    controller: _lastNameController,
-                    label: 'Last name',
-                    icon: Icons.person_outline_rounded,
-                    validator: _required,
-                    requiredField: true,
-                    compact: compact || tight,
-                  ),
-                  SizedBox(height: fieldGap),
-                ],
-
-                if (_createAccount) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _selectedRole == 'owner'
-                              ? 'Owner account'
-                              : 'Renter account',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w700,
-                            color: _deepGreen,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: _successGreen,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            success,
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 13,
+                              color: colors.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                ],
+                SizedBox(height: tight ? 20 : 26),
+
+                if (_createAccount) ...[
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                    decoration: BoxDecoration(
+                      color: _accent.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _accent.withValues(alpha: .25)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _selectedRole == 'owner'
+                              ? Icons.home_work_outlined
+                              : Icons.search_rounded,
+                          color: _accent,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _selectedRole == 'owner'
+                                ? 'Owner account'
+                                : 'Renter account',
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _roleConfirmed = false),
+                          style: TextButton.styleFrom(foregroundColor: _accent),
+                          child: const Text(
+                            'Change',
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: fieldGap + 2),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _inputField(
+                          controller: _firstNameController,
+                          label: 'First name',
+                          icon: Icons.person_outline_rounded,
+                          validator: _required,
+                          requiredField: true,
+                          compact: compact || tight,
+                        ),
                       ),
-                      TextButton(
-                        onPressed: () => setState(() => _roleConfirmed = false),
-                        child: const Text('Change'),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _inputField(
+                          controller: _lastNameController,
+                          label: 'Last name',
+                          icon: Icons.person_outline_rounded,
+                          validator: _required,
+                          requiredField: true,
+                          compact: compact || tight,
+                        ),
                       ),
                     ],
                   ),
@@ -726,8 +796,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               : _passwordsMatch
                               ? 'Your passwords match.'
                               : 'Your passwords do not match yet.',
-                          style: GoogleFonts.poppins(
-                            fontSize: 10,
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 12.5,
                             height: 1.5,
                             color: _passwordsMatch
                                 ? _successGreen
@@ -742,7 +813,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     data: Theme.of(context).copyWith(
                       checkboxTheme: CheckboxThemeData(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(5),
                         ),
                       ),
                     ),
@@ -757,32 +828,35 @@ class _LoginScreenState extends State<LoginScreen> {
                         },
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
-                        activeColor: _green,
+                        activeColor: _accent,
+                        checkColor: _onAccent,
                         dense: true,
                         visualDensity: VisualDensity.compact,
                         title: Text.rich(
                           TextSpan(
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 13,
+                              color: colors.onSurface,
                             ),
-                            children: const [
-                              TextSpan(text: 'I agree to the '),
+                            children: [
+                              const TextSpan(text: 'I agree to the '),
                               TextSpan(
                                 text: 'Terms',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: _green,
+                                  color: _accent,
                                 ),
                               ),
-                              TextSpan(text: ' and '),
+                              const TextSpan(text: ' and '),
                               TextSpan(
                                 text: 'Privacy Policy',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: _green,
+                                  color: _accent,
                                 ),
                               ),
-                              TextSpan(text: '.'),
+                              const TextSpan(text: '.'),
                             ],
                           ),
                         ),
@@ -790,112 +864,123 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ] else ...[
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: _showForgotPassword,
-                      style: TextButton.styleFrom(
-                        foregroundColor: _deepGreen,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 4,
+                  // Wraps onto two lines on narrow phones instead of overflowing.
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (!kIsWeb) // the web app always uses its own server; only the phone app needs this
+                        TextButton.icon(
+                          onPressed: () => ServerSettingsScreen.open(context),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.onSurfaceVariant,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(Icons.dns_outlined, size: 16),
+                          label: const Text(
+                            'Server settings',
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      TextButton(
+                        onPressed: _showForgotPassword,
+                        style: TextButton.styleFrom(
+                          foregroundColor: _accent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                        ),
+                        child: const Text(
+                          'Forgot password?',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      child: Text(
-                        'Forgot password?',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
                 ],
 
-                SizedBox(height: tight ? 12 : 18),
+                SizedBox(height: tight ? 14 : 20),
 
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
-                    onPressed: _isLoading ? null : _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _green,
-                      foregroundColor: Colors.white,
-                      elevation: 2,
-                      shadowColor: _green.withValues(alpha: .22),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                    child: _isLoading
-                        ? const Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            ),
-                          )
-                        : Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                _createAccount
-                                    ? Icons.person_add_alt_1_rounded
-                                    : Icons.login_rounded,
-                                size: 19,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                _createAccount ? 'Create account' : 'Sign in',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Icon(Icons.arrow_forward_rounded, size: 17),
-                            ],
+                AuthGradientButton(
+                  onPressed: _isLoading ? null : _submit,
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
                           ),
-                  ),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _createAccount
+                                  ? Icons.person_add_alt_1_rounded
+                                  : Icons.login_rounded,
+                              size: 19,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(_createAccount ? 'Create account' : 'Sign in'),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.arrow_forward_rounded, size: 17),
+                          ],
+                        ),
                 ),
 
-                SizedBox(height: tight ? 14 : 20),
+                SizedBox(height: tight ? 16 : 22),
 
                 Row(
                   children: [
-                    Expanded(child: Divider()),
+                    const Expanded(child: Divider()),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Text(
-                        'OR',
-                        style: GoogleFonts.poppins(
+                        _createAccount
+                            ? 'ALREADY REGISTERED?'
+                            : 'NEW TO BOARDMAP?',
+                        style: TextStyle(
+                          fontFamily: 'Roboto',
                           color: colors.onSurfaceVariant,
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          letterSpacing: 1,
+                          letterSpacing: .8,
                         ),
                       ),
                     ),
-                    Expanded(child: Divider()),
+                    const Expanded(child: Divider()),
                   ],
                 ),
 
-                SizedBox(height: tight ? 14 : 20),
+                SizedBox(height: tight ? 16 : 22),
 
                 SizedBox(
                   width: double.infinity,
-                  height: 49,
+                  height: 50,
                   child: OutlinedButton(
                     onPressed: _toggleForm,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: _deepGreen,
-                      side: const BorderSide(color: _borderColor, width: 1.4),
+                      foregroundColor: _accent,
+                      backgroundColor: _accent.withValues(alpha: .05),
+                      side: BorderSide(
+                        color: _accent.withValues(alpha: .55),
+                        width: 1.4,
+                      ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     child: Row(
@@ -912,9 +997,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           _createAccount
                               ? 'Back to sign in'
                               : 'Create an account',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                          style: const TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
@@ -922,25 +1008,22 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
 
-                SizedBox(height: tight ? 14 : 20),
+                SizedBox(height: tight ? 16 : 22),
 
                 Center(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
-                        Icons.shield_outlined,
-                        color: _green,
-                        size: 15,
-                      ),
+                      Icon(Icons.shield_outlined, color: _accent, size: 15),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
                           'BoardMap • Cabadbaran City',
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.poppins(
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
                             color: colors.onSurfaceVariant,
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -953,37 +1036,26 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
 
-        // On desktop, keep the card in the available panel space.
         // On compact screens, scrolling prevents keyboard and height overflow.
-        if (compact) {
-          return Container(
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontalPadding,
-                vertical: 22,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 430),
-                  child: formContent,
-                ),
-              ),
-            ),
-          );
-        }
-
-        return Container(
-          color: Theme.of(context).scaffoldBackgroundColor,
+        final double verticalPadding = compact ? 24 : (tight ? 14 : 24);
+        return AuthBackdrop(
           child: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: horizontalPadding,
-              vertical: tight ? 12 : 20,
+              vertical: verticalPadding,
             ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 470),
-                child: formContent,
+            child: ConstrainedBox(
+              // Center the card vertically on desktop when it fits.
+              constraints: BoxConstraints(
+                minHeight: constraints.hasBoundedHeight
+                    ? constraints.maxHeight - verticalPadding * 2
+                    : 0,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: compact ? 440 : 480),
+                  child: formContent,
+                ),
               ),
             ),
           ),
@@ -1016,87 +1088,147 @@ class _LoginScreenState extends State<LoginScreen> {
     _formKey.currentState?.reset();
   }
 
-  Widget _buildRoleSelectionPanel({bool compact = false}) => Container(
-    color: Theme.of(context).scaffoldBackgroundColor,
-    alignment: Alignment.center,
-    child: SingleChildScrollView(
-      padding: EdgeInsets.all(compact ? 18 : 28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: Padding(
-            padding: EdgeInsets.all(compact ? 20 : 30),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(
-                  Icons.map_rounded,
-                  size: 42,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'How will you use BoardMap?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Choose the account that fits what you need. You can continue to the matching sign-up form next.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                _roleCards(compact: compact),
-                if (_selectedRole != null) ...[
-                  const SizedBox(height: 14),
+  Widget _buildRoleSelectionPanel({bool compact = false}) {
+    final colors = Theme.of(context).colorScheme;
+    return AuthBackdrop(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(compact ? 18 : 28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: AuthCard(
+              padding: EdgeInsets.all(compact ? 22 : 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: _headerIcon(Icons.map_rounded, size: 58)),
+                  const SizedBox(height: 16),
                   Text(
-                    _selectedRole == 'renter'
-                        ? 'Find boarding houses, explore map locations, compare prices, save favorites, and contact owners.'
-                        : 'Add and manage properties, update availability, respond to renter inquiries, and review listing status.',
+                    'How will you use BoardMap?',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
+                      fontFamily: 'Roboto',
+                      fontSize: compact ? 23 : 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.5,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Choose the account that fits what you need. You can continue to the matching sign-up form next.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Roboto',
+                      fontSize: 14,
+                      color: colors.onSurfaceVariant,
                       height: 1.5,
                     ),
                   ),
-                ],
-                const SizedBox(height: 20),
-                SizedBox(
-                  height: 52,
-                  child: FilledButton.icon(
+                  const SizedBox(height: 22),
+                  _roleCards(compact: compact),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    child: _selectedRole == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: _accent.withValues(alpha: .08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _accent.withValues(alpha: .25),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 18,
+                                    color: _accent,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      _selectedRole == 'renter'
+                                          ? 'Find boarding houses, explore map locations, compare prices, save favorites, and contact owners.'
+                                          : 'Add and manage properties, update availability, respond to renter inquiries, and review listing status.',
+                                      style: TextStyle(
+                                        fontFamily: 'Roboto',
+                                        fontSize: 13,
+                                        color: colors.onSurface,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 22),
+                  AuthGradientButton(
                     onPressed: _selectedRole == null
                         ? null
                         : () => setState(() => _roleConfirmed = true),
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const Text('Continue to sign up'),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Continue to sign up'),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: _toggleForm,
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Back to sign in'),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextButton.icon(
+                    onPressed: _toggleForm,
+                    style: TextButton.styleFrom(
+                      foregroundColor: _accent,
+                      minimumSize: const Size(0, 44),
+                    ),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text(
+                      'Back to sign in',
+                      style: TextStyle(
+                        fontFamily: 'Roboto',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Gradient icon tile used at the top of the auth cards.
+  Widget _headerIcon(IconData icon, {double size = 52}) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(size * .3),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF1F4E7A), Color(0xFF137A72)],
+      ),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x26137A72),
+          blurRadius: 12,
+          offset: Offset(0, 3),
+        ),
+      ],
     ),
+    child: Icon(icon, color: Colors.white, size: size * .5),
   );
 
   Widget _roleCards({bool compact = false}) {
@@ -1110,40 +1242,49 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           Text(
             'Choose your account type',
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+            style: TextStyle(
+              fontFamily: 'Roboto',
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-          SizedBox(height: compact ? 7 : 9),
-          Row(
-            children: [
-              Expanded(
-                child: _roleChoiceCard(
-                  field,
-                  'renter',
-                  Icons.search_rounded,
-                  'Renter',
-                  'Find and save homes',
+          SizedBox(height: compact ? 8 : 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _roleChoiceCard(
+                    field,
+                    'renter',
+                    Icons.search_rounded,
+                    'Renter',
+                    'Find and save homes',
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _roleChoiceCard(
-                  field,
-                  'owner',
-                  Icons.home_work_outlined,
-                  'Owner',
-                  'Manage listings',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _roleChoiceCard(
+                    field,
+                    'owner',
+                    Icons.home_work_outlined,
+                    'Owner',
+                    'Manage listings',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (field.errorText != null) ...[
             const SizedBox(height: 5),
             Text(
               field.errorText!,
-              style: GoogleFonts.poppins(color: _errorRed, fontSize: 10),
+              style: const TextStyle(
+                fontFamily: 'Roboto',
+                color: _errorRed,
+                fontSize: 12,
+              ),
             ),
           ],
         ],
@@ -1160,63 +1301,88 @@ class _LoginScreenState extends State<LoginScreen> {
   ) {
     final selected = field.value == role;
     final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       button: true,
       selected: selected,
       label: '$title. $description',
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         onTap: () {
           field.didChange(role);
           setState(() => _selectedRole = role);
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.all(10),
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
           decoration: BoxDecoration(
             color: selected
-                ? colors.secondaryContainer
+                ? _accent.withValues(alpha: dark ? .12 : .07)
                 : colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected ? colors.primary : colors.outlineVariant,
-              width: selected ? 1.7 : 1,
+              color: selected ? _accent : colors.outlineVariant,
+              width: selected ? 2 : 1,
             ),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: colors.primary, size: 20),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
+              Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      gradient: selected
+                          ? const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF1F4E7A), Color(0xFF137A72)],
+                            )
+                          : null,
+                      color: selected ? null : _accent.withValues(alpha: .12),
                     ),
-                    Text(
-                      description,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: 9,
-                        color: colors.onSurfaceVariant,
-                      ),
+                    child: Icon(
+                      icon,
+                      size: 21,
+                      color: selected ? Colors.white : _accent,
                     ),
-                  ],
+                  ),
+                  const Spacer(),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: selected ? _accent : colors.outline,
+                    size: 20,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Roboto',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurface,
                 ),
               ),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  color: colors.primary,
-                  size: 16,
+              const SizedBox(height: 2),
+              Text(
+                description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Roboto',
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: colors.onSurfaceVariant,
                 ),
+              ),
             ],
           ),
         ),
@@ -1231,9 +1397,9 @@ class _LoginScreenState extends State<LoginScreen> {
       isExpanded: true,
       decoration: InputDecoration(
         labelText: 'Account type',
-        prefixIcon: const Icon(
+        prefixIcon: Icon(
           Icons.manage_accounts_outlined,
-          color: _deepGreen,
+          color: _accent,
           size: 20,
         ),
         filled: true,
@@ -1245,11 +1411,11 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFD9E4DC), width: 1.1),
+          borderSide: const BorderSide(color: BmColors.border, width: 1.1),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _green, width: 1.6),
+          borderSide: BorderSide(color: _accent, width: 1.6),
         ),
       ),
       items: const [
@@ -1284,6 +1450,7 @@ class _LoginScreenState extends State<LoginScreen> {
     bool compact = false,
   }) {
     final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return TextFormField(
       controller: controller,
       obscureText: obscure,
@@ -1291,8 +1458,9 @@ class _LoginScreenState extends State<LoginScreen> {
       autovalidateMode: showLiveValidation
           ? AutovalidateMode.onUserInteraction
           : AutovalidateMode.disabled,
-      style: GoogleFonts.poppins(
-        fontSize: 13,
+      style: TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 14,
         color: colors.onSurface,
         fontWeight: FontWeight.w500,
       ),
@@ -1312,42 +1480,47 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
         ),
-        labelStyle: GoogleFonts.poppins(
+        labelStyle: TextStyle(
+          fontFamily: 'Roboto',
           color: colors.onSurfaceVariant,
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        floatingLabelStyle: GoogleFonts.poppins(
-          color: _green,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+        floatingLabelStyle: TextStyle(
+          fontFamily: 'Roboto',
+          color: _accent,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
         ),
-        prefixIcon: Icon(icon, color: colors.primary, size: 20),
+        prefixIcon: Icon(icon, color: _accent, size: 20),
         suffixIcon: suffix,
         filled: true,
-        fillColor: colors.surfaceContainerHighest,
+        fillColor: dark ? const Color(0xFF1A2639) : const Color(0xFFF7F9FC),
         isDense: true,
         contentPadding: EdgeInsets.symmetric(
           horizontal: 14,
           vertical: compact ? 13 : 16,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFD9E4DC), width: 1.1),
+          borderRadius: BorderRadius.circular(13),
+          borderSide: BorderSide(
+            color: dark ? const Color(0xFF34445E) : BmColors.border,
+            width: 1.1,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _green, width: 1.6),
+          borderRadius: BorderRadius.circular(13),
+          borderSide: BorderSide(color: _accent, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(13),
           borderSide: const BorderSide(color: _errorRed, width: 1.1),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(13),
           borderSide: const BorderSide(color: _errorRed, width: 1.5),
         ),
-        errorStyle: GoogleFonts.poppins(fontSize: 10, height: 1.3),
+        errorStyle: TextStyle(fontFamily: 'Roboto', fontSize: 12, height: 1.3),
       ),
     );
   }
@@ -1357,15 +1530,16 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        icon: const Icon(Icons.lock_reset_rounded, color: _green, size: 42),
+        icon: Icon(Icons.lock_reset_rounded, color: _accent, size: 42),
         title: Text(
           'Forgot password?',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+          style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700),
         ),
         content: Text(
           'Password recovery needs to be connected to your authentication '
           'service before it can send a reset link.',
-          style: GoogleFonts.poppins(
+          style: TextStyle(
+            fontFamily: 'Roboto',
             fontSize: 13,
             height: 1.6,
             color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
@@ -1376,8 +1550,9 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(
               'Close',
-              style: GoogleFonts.poppins(
-                color: _green,
+              style: TextStyle(
+                fontFamily: 'Roboto',
+                color: _accent,
                 fontWeight: FontWeight.w600,
               ),
             ),

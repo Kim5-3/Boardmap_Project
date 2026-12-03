@@ -1,8 +1,7 @@
 # BoardMap API
 
 FastAPI REST API for BoardMap, backed by PostgreSQL and SQLAlchemy 2. Apply Alembic
-migrations before running the API. The local database is at revision `0006_issue_reports`
-and intentionally contains no boarding-house records. Migrations add inquiry and listing
+migrations before running the API. The local database is at revision `0007_structured_listings`. Migrations add inquiry and listing
 image tables, listing moderation history, account contact numbers, and profile-photo
 references without resetting existing records. Revision `0006_issue_reports` adds the report
 support workflow and database-backed in-app notifications; apply `alembic upgrade head`.
@@ -63,9 +62,34 @@ to false.
 - Recommendations use Scikit-learn KNN over matching public listing data. If there are too few rows to compare, the API returns an explained availability/price fallback.
 
 Email/push notifications and property-view analytics are not implemented. Browser access tokens restore from per-tab `sessionStorage`; the application has no refresh-token endpoint. The login/register rate limiter is process-local, so multi-worker deployments need a shared rate-limit store. Production must set a strong `JWT_SECRET_KEY`, exact `CORS_ORIGINS`, and the Flutter `BOARDMAP_API_URL`.
+## Listings, moderation, search, and inquiries (revision 0007)
+
+- `GET /api/v1/listing-options` serves the predefined choices (property types, room types,
+  amenities, utilities, safety, rules, gender policies, nearby places, barangays). The Flutter
+  form and filters read this list, and every list also accepts custom "Other" values.
+- Listings store room types in `listing_rooms` (price, total/available units, capacity, bed and
+  bathroom arrangement, availability) and selections in `listing_features`. The legacy
+  `price`, `available_rooms`, `room_type`, and comma-separated columns stay in sync for older
+  clients and the KNN feature builder.
+- Owners save drafts, then submit (`PATCH {"status": "Pending"}`); submission requires a name,
+  address, at least one room type, a price, and a map pin.
+- Edits to a live listing: room availability and prices apply immediately; other changes and
+  new photos are staged in `pending_changes` and shown to renters only after an administrator
+  calls `POST /api/v1/admin/listings/{id}/changes/approve` (or `/reject` with a reason).
+  Administrators can suspend a listing; owners cannot lift a suspension.
+- Smart Search (`GET /api/v1/boarding-houses?q=`) understands synonyms and common misspellings
+  ("dorm", "domitory", "bedspace", "private room", "ladies") and combines them with filters for
+  room type, property type, barangay, gender policy, amenities, availability, price, and
+  distance (`near_lat`, `near_lng`, `radius_km`).
+- Inquiries link to the listing and optional room type, keep a message thread, and track unread
+  state for both sides. Owners get per-listing counts from `/api/v1/owners/me/inquiry-counts`.
+  A renter can have one open inquiry per listing.
+
 ## Tests and Flutter
 
-Backend: `.venv\Scripts\python.exe -m pytest`. Flutter is in
+Backend: `.venv\Scripts\python.exe -m pytest`. To run the same tests on PostgreSQL, set
+`BOARDMAP_TEST_POSTGRES_URL` to a database where the role may create the `boardmap_pytest`
+schema; the tests only create and drop tables inside that schema. Flutter is in
 `../Frontend/boardmap_project`; run `flutter pub get`, `flutter analyze`, `flutter test`,
 then `flutter run -d chrome --web-port=5000 --dart-define=BOARDMAP_API_URL=http://127.0.0.1:8000`.
 For Android Emulator, use `--dart-define=BOARDMAP_API_URL=http://10.0.2.2:8000` instead

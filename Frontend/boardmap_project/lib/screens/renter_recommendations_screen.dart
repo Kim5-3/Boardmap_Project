@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../design/tokens.dart';
 import '../models/boarding_house.dart';
-import '../widgets/boarding_house_image.dart';
+import '../widgets/listing_card.dart';
+import '../widgets/ui.dart';
 
 class RenterRecommendationsScreen extends StatefulWidget {
   const RenterRecommendationsScreen({
@@ -26,7 +28,6 @@ class _RenterRecommendationsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final houses = [...widget.houses];
     if (_sort != 'Best match') {
       houses.sort((a, b) {
@@ -41,102 +42,80 @@ class _RenterRecommendationsScreenState
         };
       });
     }
-    return ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Recommended for you',
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Ranked using your preferences and real listing details.',
-                    style: TextStyle(color: colors.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.tune_rounded, color: colors.primary),
-            const SizedBox(width: 6),
-            DropdownButton<String>(
-              value: _sort,
-              items: const [
-                DropdownMenuItem(
-                  value: 'Best match',
-                  child: Text('Best match'),
-                ),
-                DropdownMenuItem(
-                  value: 'Price: Low to High',
-                  child: Text('Price: low to high'),
-                ),
-                DropdownMenuItem(
-                  value: 'Price: High to Low',
-                  child: Text('Price: high to low'),
-                ),
-                DropdownMenuItem(
-                  value: 'Availability',
-                  child: Text('Most rooms available'),
-                ),
-              ],
-              onChanged: (value) => setState(() => _sort = value ?? _sort),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        if (_compared.isNotEmpty)
-          _CompareBar(
-            count: _compared.length,
-            onClear: () => setState(_compared.clear),
-            onCompare: _showComparison,
+    return PageBody(children: [
+      PageHeader(
+        title: 'Recommended for you',
+        subtitle: 'Ranked by our matching model using your search preferences and real listing details. Places with vacancies come first.',
+        actions: [
+          DropdownButton<String>(
+            value: _sort,
+            underline: const SizedBox.shrink(),
+            borderRadius: BmRadius.control,
+            items: const [
+              DropdownMenuItem(value: 'Best match', child: Text('Best match')),
+              DropdownMenuItem(value: 'Price: Low to High', child: Text('Price: low to high')),
+              DropdownMenuItem(value: 'Price: High to Low', child: Text('Price: high to low')),
+              DropdownMenuItem(value: 'Availability', child: Text('Most rooms available')),
+            ],
+            onChanged: (value) => setState(() => _sort = value ?? _sort),
           ),
-        if (houses.isEmpty)
-          _EmptyRecommendations(onWiden: widget.onEditPreferences)
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 1080
-                  ? 3
-                  : constraints.maxWidth >= 650
-                  ? 2
-                  : 1;
-              final width =
-                  (constraints.maxWidth - (columns - 1) * 14) / columns;
-              return Wrap(
-                spacing: 14,
-                runSpacing: 14,
-                children: houses
-                    .map(
-                      (house) => SizedBox(
-                        width: width,
-                        child: _RecommendationCard(
-                          house: house,
-                          compared: _compared.contains(
-                            boardingHouseFavoriteKey(house),
-                          ),
-                          onCompare: (value) => setState(() {
-                            final key = boardingHouseFavoriteKey(house);
-                            if (value && _compared.length < 3) {
-                              _compared.add(key);
-                            }
-                            if (!value) _compared.remove(key);
-                          }),
-                          onSelect: () => widget.onSelect(house),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              );
-            },
-          ),
+          OutlinedButton.icon(onPressed: widget.onEditPreferences, icon: const Icon(Icons.tune), label: const Text('Change preferences')),
+        ],
+      ),
+      const SizedBox(height: BmSpace.lg),
+      if (_compared.isNotEmpty) ...[
+        _CompareBar(count: _compared.length, onClear: () => setState(_compared.clear), onCompare: _showComparison),
+        const SizedBox(height: BmSpace.md),
       ],
-    );
+      if (houses.isEmpty)
+        SurfaceCard(
+          child: EmptyState(
+            icon: Icons.auto_awesome_outlined,
+            title: 'No recommendations yet',
+            message: 'Set a budget, room type, or amenities on the Home page, then choose "Find my best matches".',
+            action: FilledButton(onPressed: widget.onEditPreferences, child: const Text('Set preferences')),
+          ),
+        )
+      else
+        ResponsiveGrid(minItemWidth: 290, children: [
+          for (final house in houses) _recommendation(context, house),
+        ]),
+    ]);
+  }
+
+  Widget _recommendation(BuildContext context, BoardingHouse house) {
+    final theme = Theme.of(context);
+    final key = boardingHouseFavoriteKey(house);
+    final reasons = house.matchReasons.where((r) => !r.startsWith('Ranked by')).take(3).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListingCard(house: house, onView: () => widget.onSelect(house)),
+      if (reasons.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(BmSpace.xs, BmSpace.xs, BmSpace.xs, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final reason in reasons)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.check, size: 16, color: theme.colorScheme.secondary),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(reason, style: theme.textTheme.bodySmall)),
+                ]),
+              ),
+          ]),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilterChip(
+          label: const Text('Compare'),
+          selected: _compared.contains(key),
+          onSelected: (value) => setState(() {
+            if (value && _compared.length < 3) _compared.add(key);
+            if (!value) _compared.remove(key);
+          }),
+        ),
+      ),
+    ]);
   }
 
   Future<void> _showComparison() async {
@@ -159,7 +138,7 @@ class _RenterRecommendationsScreenState
                       subtitle: Text(
                         '${house.location}\n${house.availableRooms} rooms available · ${house.roomType}\nAmenities: ${house.amenities.isEmpty ? 'Not provided' : house.amenities.join(', ')}',
                       ),
-                      trailing: Text('₱${house.price}/mo'),
+                      trailing: Text('${house.priceLabel}/mo'),
                       isThreeLine: true,
                     ),
                   )
@@ -176,190 +155,6 @@ class _RenterRecommendationsScreenState
       ),
     );
   }
-}
-
-class _RecommendationCard extends StatelessWidget {
-  const _RecommendationCard({
-    required this.house,
-    required this.compared,
-    required this.onCompare,
-    required this.onSelect,
-  });
-  final BoardingHouse house;
-  final bool compared;
-  final ValueChanged<bool> onCompare;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) => SizedBox(
-              height: 130,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  BoardingHouseImage(
-                    house: house,
-                    width: constraints.maxWidth,
-                    height: 130,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                  ),
-                  Positioned(
-                    top: 10,
-                    left: 10,
-                    child: _Tag(
-                      house.availableRooms == 0
-                          ? 'FULL - no rooms available'
-                          : '${house.availableRooms} rooms available',
-                      background: house.availableRooms == 0
-                          ? colors.errorContainer
-                          : colors.primaryContainer,
-                      foreground: house.availableRooms == 0
-                          ? colors.onErrorContainer
-                          : colors.onPrimaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  house.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  house.location,
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Text(
-                      '₱${house.price}/month',
-                      style: TextStyle(
-                        color: colors.primary,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      house.availableRooms == 0
-                          ? 'Full'
-                          : '${house.availableRooms} left',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _Tag(house.roomType),
-                    _Tag(house.latitude != null && house.longitude != null
-                        ? 'Map location set'
-                        : 'Map location unavailable'),
-                    ...house.amenities.map((value) => _Tag(value)),
-                    if (house.curfewDetails.isNotEmpty)
-                      _Tag('Curfew: ${house.curfewDetails}'),
-                    if (house.genderPolicy.isNotEmpty) _Tag(house.genderPolicy),
-                    if (house.depositTerms.isNotEmpty)
-                      _Tag('Deposit: ${house.depositTerms}'),
-                    ...house.safetyFeatures.map((value) => _Tag(value)),
-                    ...house.utilityDetails.map((value) => _Tag(value)),
-                  ],
-                ),
-                if (house.matchReasons.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    house.matchReasons.join(' • '),
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: onSelect,
-                        child: const Text('View details'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: 'Compare up to 3 places',
-                      child: FilterChip(
-                        label: const Text('Compare'),
-                        selected: compared,
-                        onSelected: onCompare,
-                        showCheckmark: false,
-                        visualDensity: VisualDensity.compact,
-                        selectedColor: Theme.of(context)
-                            .colorScheme
-                            .secondaryContainer,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.label, {this.background, this.foreground});
-  final String label;
-  final Color? background;
-  final Color? foreground;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-    decoration: BoxDecoration(
-      color: background ?? Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(7),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        fontSize: 10,
-        color: foreground ?? Theme.of(context).colorScheme.onSurfaceVariant,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
-  );
 }
 
 class _CompareBar extends StatelessWidget {
@@ -397,59 +192,3 @@ class _CompareBar extends StatelessWidget {
   );
 }
 
-class _EmptyRecommendations extends StatelessWidget {
-  const _EmptyRecommendations({required this.onWiden});
-  final VoidCallback onWiden;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(30),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Column(
-      children: [
-        Icon(
-          Icons.search_off_rounded,
-          size: 48,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'No boarding houses found',
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Only approved listings are shown. Try widening your search or check back after owners submit properties for review.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 15),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: onWiden,
-              icon: const Icon(Icons.tune),
-              label: const Text('Adjust search'),
-            ),
-            Tooltip(
-              message: 'Email alerts are not available yet.',
-              child: OutlinedButton.icon(
-                onPressed: null,
-                icon: const Icon(Icons.notifications_off_outlined),
-                label: const Text('Email alerts unavailable'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-}

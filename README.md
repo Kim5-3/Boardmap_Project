@@ -26,8 +26,27 @@ drop or recreate legacy data. Review `Backend/migrations/README.md` before migra
 
 ```powershell
 alembic upgrade head
+```
+
+Then start the server. Pick **one** of these two commands (never both at the same time):
+
+**A. You will use the app on your phone (APK).** Use this one:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start_lan.ps1
+```
+
+It lets your phone connect to the laptop and shows a QR code you can scan in the app.
+
+**B. You will use the app only in Chrome on this laptop.**
+
+```powershell
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+With command B, your phone **cannot** connect. The app on the phone will say
+"BoardMap server not found". If you see that message, stop command B (press `Ctrl+C` in its
+window) and run command A instead.
 
 Open the API docs at `http://127.0.0.1:8000/docs`, process health at `/health`, and
 database readiness at `/ready`.
@@ -46,7 +65,27 @@ flutter run -d chrome --web-port=5000 --dart-define=BOARDMAP_API_URL=http://127.
 
 For Android Emulator, use `--dart-define=BOARDMAP_API_URL=http://10.0.2.2:8000`.
 For production, pass the actual deployed API URL through `BOARDMAP_API_URL` at build/run
-time; no production URL is configured in this repository. Add the exact frontend origin to
+time; no production URL is configured in this repository.
+
+### Phone (APK) on a local network
+
+The APK finds the API by itself, so it does not need rebuilding when the laptop's IP changes.
+
+```powershell
+# Laptop, from Backend: prints the addresses + QR codes and advertises the API via mDNS
+powershell -ExecutionPolicy Bypass -File .\start_lan.ps1
+# From Frontend/boardmap_project (Windows Developer Mode must be on for plugin builds)
+powershell -ExecutionPolicy Bypass -File .\build_android_apk.ps1
+```
+
+On start, after a network change, and while offline (retrying every 5–60 s), the app tries:
+the last working address and `BOARDMAP_API_URL` → mDNS (`_boardmap._tcp`) → a scan of the
+phone's Wi-Fi/hotspot subnet for port 8000. Every address is verified with
+`GET /api/v1/server-info` before use, and the working one is saved. If nothing is found, open
+**Server settings** (status banner ⚙, or the sign-in screen) to scan the QR code from
+`start_lan.ps1` / `http://localhost:8000/connect`, or type the address. To move to a hosted API,
+enter its `https://` address there (or build with `-ApiUrl`) and turn off automatic discovery;
+set `PUBLIC_BASE_URL` on the server so `/connect` shows it. Add the exact frontend origin to
 the backend's `CORS_ORIGINS`. No sample listings, prices, or property coordinates are
 bundled as real data; renter listings and map markers come from active database records.
 
@@ -77,10 +116,16 @@ shortcuts into those queues, and displays a paginated activity log from listing 
 moderation histories. Account types are informational and cannot be changed in the admin UI
 or through the role-update API.
 
-The local PostgreSQL database is at Alembic revision `0006_issue_reports`. It intentionally
-has no boarding-house listings; no property records were invented or inserted. Before a live
-demo, add real, reviewed properties through the owner workflow and have an administrator
-approve them. Verify each address, availability count, amenities, photos, and coordinates.
+The local PostgreSQL database is at Alembic revision `0007_structured_listings`, which adds
+itemized room types, structured facilities/rules, change review for edited listings, photo
+ordering, inquiry conversations with unread tracking, and linked notifications. The migration
+back-filled these from existing rows without removing data. See `DEVELOPMENT_REPORT.md` for
+the full list of changes, policies, and remaining work.
+
+Maps offer Standard (OpenStreetMap), Satellite, and Hybrid (Esri World Imagery) layers. Place
+search and address preview use OpenStreetMap Nominatim, called only when a user presses Search
+or confirms a pin. Production deployments should review both providers' usage terms (see the
+report).
 
 No production API URL exists yet. Before deployment, set the HTTPS Flutter
 `BOARDMAP_API_URL`, list the exact deployed web origin in backend `CORS_ORIGINS`, disable

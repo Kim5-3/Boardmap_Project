@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import 'admin_listing_review.dart';
+import 'inquiry_screens.dart';
+import 'listing_form_screen.dart';
 
 const _reportStatuses = [
   'All',
@@ -140,6 +143,7 @@ class _MyIssueReportsScreenState extends State<MyIssueReportsScreen> {
                     labelText: 'Search by subject',
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: IconButton(
+                      tooltip: 'Clear search',
                       onPressed: () {
                         _search.clear();
                         _page = 1;
@@ -153,12 +157,13 @@ class _MyIssueReportsScreenState extends State<MyIssueReportsScreen> {
               SizedBox(
                 width: 210,
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _status,
                   decoration: const InputDecoration(labelText: 'Status'),
                   items: _reportStatuses
                       .map(
                         (value) =>
-                            DropdownMenuItem(value: value, child: Text(value)),
+                            DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis)),
                       )
                       .toList(),
                   onChanged: (value) {
@@ -195,6 +200,7 @@ class _MyIssueReportsScreenState extends State<MyIssueReportsScreen> {
                 title: const Text('Reports could not be loaded'),
                 subtitle: Text(_error!),
                 trailing: IconButton(
+                  tooltip: 'Try again',
                   onPressed: _load,
                   icon: const Icon(Icons.refresh),
                 ),
@@ -258,6 +264,7 @@ class _MyIssueReportsScreenState extends State<MyIssueReportsScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
+                  tooltip: 'Previous page',
                   onPressed: _page > 1
                       ? () {
                           setState(() => _page--);
@@ -268,6 +275,7 @@ class _MyIssueReportsScreenState extends State<MyIssueReportsScreen> {
                 ),
                 Text('Page $_page of ${((total + 19) ~/ 20).clamp(1, 9999)}'),
                 IconButton(
+                  tooltip: 'Next page',
                   onPressed: _page * 20 < total
                       ? () {
                           setState(() => _page++);
@@ -315,9 +323,11 @@ class _IssueReportDetailScreenState extends State<IssueReportDetailScreen> {
         _reply.text.trim(),
       );
       _reply.clear();
-      setState(
-        () => _report = BoardMapApi.instance.getIssueReport(widget.reportId),
-      );
+      if (mounted) {
+        setState(() {
+          _report = BoardMapApi.instance.getIssueReport(widget.reportId);
+        });
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -676,6 +686,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                 SizedBox(
                   width: 190,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _status,
                     decoration: const InputDecoration(labelText: 'Status'),
                     items: _reportStatuses
@@ -700,6 +711,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                 SizedBox(
                   width: 260,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _category,
                     decoration: const InputDecoration(labelText: 'Category'),
                     items: ['All', ..._reportCategories]
@@ -764,6 +776,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                   title: const Text('Reports could not be loaded'),
                   subtitle: Text(_error!),
                   trailing: IconButton(
+                    tooltip: 'Try again',
                     onPressed: _load,
                     icon: const Icon(Icons.refresh),
                   ),
@@ -813,6 +826,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
+                    tooltip: 'Previous page',
                     onPressed: _page > 1
                         ? () {
                             setState(() => _page--);
@@ -823,6 +837,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                   ),
                   Text('Page $_page of ${((total + 19) ~/ 20).clamp(1, 9999)}'),
                   IconButton(
+                    tooltip: 'Next page',
                     onPressed: _page * 20 < total
                         ? () {
                             setState(() => _page++);
@@ -862,9 +877,9 @@ class _AdminIssueReportDetailScreenState
   }
 
   Future<void> _refresh() async {
-    setState(
-      () => _report = BoardMapApi.instance.getAdminIssueReport(widget.reportId),
-    );
+    setState(() {
+      _report = BoardMapApi.instance.getAdminIssueReport(widget.reportId);
+    });
     await _report;
   }
 
@@ -908,11 +923,12 @@ class _AdminIssueReportDetailScreenState
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: selection,
                 items: available
                     .map(
                       (value) =>
-                          DropdownMenuItem(value: value, child: Text(value)),
+                          DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis)),
                     )
                     .toList(),
                 onChanged: (value) {
@@ -1242,6 +1258,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                   title: const Text('Activity could not be loaded'),
                   subtitle: Text(_error!),
                   trailing: IconButton(
+                    tooltip: 'Try again',
                     onPressed: _load,
                     icon: const Icon(Icons.refresh),
                   ),
@@ -1278,6 +1295,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
+                    tooltip: 'Previous page',
                     onPressed: _page > 1
                         ? () {
                             setState(() => _page--);
@@ -1288,6 +1306,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                   ),
                   Text('Page $_page of ${((total + 19) ~/ 20).clamp(1, 9999)}'),
                   IconButton(
+                    tooltip: 'Next page',
                     onPressed: _page * 20 < total
                         ? () {
                             setState(() => _page++);
@@ -1333,7 +1352,10 @@ class _AdminReportMetric extends StatelessWidget {
 }
 
 class IssueNotificationsScreen extends StatefulWidget {
-  const IssueNotificationsScreen({super.key});
+  const IssueNotificationsScreen({super.key, this.embedded = false});
+
+  /// When embedded in the app shell, render only the list (the shell provides the bar).
+  final bool embedded;
 
   @override
   State<IssueNotificationsScreen> createState() =>
@@ -1344,19 +1366,35 @@ class _IssueNotificationsScreenState extends State<IssueNotificationsScreen> {
   late Future<List<Map<String, dynamic>>> _notifications = BoardMapApi.instance
       .getMyNotifications();
 
+  // Block body on purpose: `setState(() => _notifications = ...)` returns the Future
+  // to setState, which throws "setState() callback argument returned a Future".
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _notifications = BoardMapApi.instance.getMyNotifications();
+    });
+  }
+
   Future<void> _open(Map<String, dynamic> notification) async {
     final id = (notification['id'] as num).toInt();
     final reportId = (notification['report_id'] as num?)?.toInt();
+    final inquiryId = (notification['inquiry_id'] as num?)?.toInt();
     try {
       if (notification['read_at'] == null) {
         await BoardMapApi.instance.markNotificationRead(id);
-        if (mounted) {
-          setState(
-            () => _notifications = BoardMapApi.instance.getMyNotifications(),
-          );
-        }
+        _reload();
       }
-      if (!mounted || reportId == null) return;
+      if (!mounted) return;
+      if (inquiryId != null) {
+        await InquiryThreadScreen.open(context, inquiryId);
+        return;
+      }
+      if (reportId == null) {
+        final houseId = (notification['boarding_house_id'] as num?)?.toInt();
+        final category = notification['category'] as String? ?? '';
+        if (houseId != null && category.startsWith('listing')) await _openListing(houseId);
+        return;
+      }
       final isAdmin = BoardMapApi.instance.user?['role'] == 'admin';
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -1373,16 +1411,49 @@ class _IssueNotificationsScreenState extends State<IssueNotificationsScreen> {
     }
   }
 
+  /// Listing notifications open the listing itself: the review screen for admins,
+  /// the listing editor (with its status and admin feedback) for owners.
+  Future<void> _openListing(int houseId) async {
+    if (BoardMapApi.instance.user?['role'] == 'admin') {
+      final listings = await BoardMapApi.instance.getAdminListings();
+      final listing = listings.where((item) => (item['id'] as num?)?.toInt() == houseId).firstOrNull;
+      if (!mounted) return;
+      if (listing == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This listing no longer exists.')));
+        return;
+      }
+      if (await showAdminListingReview(context, listing)) _reload();
+      return;
+    }
+    await ListingFormScreen.open(context, houseId: houseId);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final page = _page(context);
+    if (!widget.embedded) return page;
+    return page.body!;
+  }
+
+  Scaffold _page(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Notifications'),
       actions: [
+        TextButton.icon(
+          onPressed: () async {
+            try {
+              await BoardMapApi.instance.markAllNotificationsRead();
+              _reload();
+            } catch (error) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+            }
+          },
+          icon: const Icon(Icons.done_all),
+          label: const Text('Mark all as read'),
+        ),
         IconButton(
           tooltip: 'Refresh',
-          onPressed: () => setState(
-            () => _notifications = BoardMapApi.instance.getMyNotifications(),
-          ),
+          onPressed: _reload,
           icon: const Icon(Icons.refresh),
         ),
       ],
@@ -1400,10 +1471,7 @@ class _IssueNotificationsScreenState extends State<IssueNotificationsScreen> {
               children: [
                 Text('Notifications could not be loaded: ${snapshot.error}'),
                 TextButton(
-                  onPressed: () => setState(
-                    () => _notifications = BoardMapApi.instance
-                        .getMyNotifications(),
-                  ),
+                  onPressed: _reload,
                   child: const Text('Try again'),
                 ),
               ],
@@ -1423,14 +1491,19 @@ class _IssueNotificationsScreenState extends State<IssueNotificationsScreen> {
             return Card(
               child: ListTile(
                 leading: Icon(
-                  unread
-                      ? Icons.notifications_active_outlined
-                      : Icons.notifications_none_outlined,
+                  switch (item['category']) {
+                    'inquiry' => Icons.chat_bubble_outline,
+                    'listing_status' || 'listing_changes' || 'listing_review' => Icons.home_work_outlined,
+                    _ => unread ? Icons.notifications_active_outlined : Icons.notifications_none_outlined,
+                  },
                   color: unread
                       ? Theme.of(context).colorScheme.primary
                       : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                title: Text(item['title'] as String? ?? 'BoardMap update'),
+                title: Text(
+                  item['title'] as String? ?? 'BoardMap update',
+                  style: TextStyle(fontWeight: unread ? FontWeight.w800 : FontWeight.w500),
+                ),
                 subtitle: Text(
                   '${item['message'] ?? ''}\n${_dateLabel(item['created_at'])}',
                 ),
@@ -1468,4 +1541,47 @@ class _StatusPill extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Bell icon with the number of unread notifications; opens the notifications list.
+class NotificationBell extends StatefulWidget {
+  const NotificationBell({super.key, this.onClosed});
+  final VoidCallback? onClosed;
+  @override
+  State<NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends State<NotificationBell> {
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final count = await BoardMapApi.instance.getUnreadNotificationCount();
+      if (mounted) setState(() => _unread = count);
+    } catch (_) {
+      // The badge is optional; the list screen reports errors when opened.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: _unread == 0 ? 'Notifications' : '$_unread unread notifications',
+    onPressed: () async {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IssueNotificationsScreen()));
+      widget.onClosed?.call();
+      _refresh();
+    },
+    icon: Badge(
+      isLabelVisible: _unread > 0,
+      label: Text(_unread > 99 ? '99+' : '$_unread'),
+      child: const Icon(Icons.notifications_outlined),
+    ),
+  );
 }

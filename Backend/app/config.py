@@ -12,6 +12,14 @@ class Settings(BaseSettings):
     # This regex is limited to loopback hosts; production can set it to an empty value.
     cors_origin_regex: str = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
     auto_create_tables: bool = False
+    # Connection discovery for the mobile app. start_lan.ps1 turns mDNS on; it stays off
+    # by default so tests and cloud deployments never touch multicast.
+    advertise_mdns: bool = False
+    # Port the API is reachable on (used in mDNS records and QR codes).
+    public_port: int = 8000
+    # Permanent address once the API is hosted, e.g. https://api.boardmap.example.
+    # When set, /connect shows it first so phones switch from the LAN IP to the domain.
+    public_base_url: str = ""
     upload_dir: Path = Path(__file__).resolve().parents[1] / "uploads"
     report_upload_dir: Path = Path(__file__).resolve().parents[2] / "private_reports"
 

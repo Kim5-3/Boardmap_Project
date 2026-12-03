@@ -119,8 +119,8 @@ or through the role-update API.
 The local PostgreSQL database is at Alembic revision `0007_structured_listings`, which adds
 itemized room types, structured facilities/rules, change review for edited listings, photo
 ordering, inquiry conversations with unread tracking, and linked notifications. The migration
-back-filled these from existing rows without removing data. See `DEVELOPMENT_REPORT.md` for
-the full list of changes, policies, and remaining work.
+back-filled these from existing rows without removing data. See `docs/PROJECT_OVERVIEW.md` for
+the increments, backlog, testing and version control, and `docs/DATABASE.md` for the database.
 
 Maps offer Standard (OpenStreetMap), Satellite, and Hybrid (Esri World Imagery) layers. Place
 search and address preview use OpenStreetMap Nominatim, called only when a user presses Search
